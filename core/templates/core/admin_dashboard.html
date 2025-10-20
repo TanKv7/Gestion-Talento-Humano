@@ -1,0 +1,125 @@
+{% extends 'core/base_admin.html' %}
+
+{% block title %}Panel de Inicio{% endblock %}
+
+{% block content %}
+<div class="content-header">
+    <div class="container-fluid">
+        <h1 class="m-0 text-dark">Bienvenido a la Plataforma</h1>
+    </div>
+</div>
+
+<section class="content">
+    <div class="container-fluid">
+        {% if tiene_datos %}
+        <!-- Tarjetas resumen -->
+        <div class="row mb-4">
+            <div class="col-lg-3 col-6">
+                <div class="small-box bg-info">
+                    <div class="inner">
+                        <h3>{{ total_usuarios }}</h3>
+                        <p>Total de Usuarios</p>
+                    </div>
+                    <div class="icon"><i class="fas fa-users"></i></div>
+                </div>
+            </div>
+            <div class="col-lg-3 col-6">
+                <div class="small-box bg-danger">
+                    <div class="inner">
+                        <h3>{{ total_faltas }}</h3>
+                        <p>Faltas Totales</p>
+                    </div>
+                    <div class="icon"><i class="fas fa-calendar-times"></i></div>
+                </div>
+            </div>
+            <div class="col-lg-3 col-6">
+                <div class="small-box bg-warning">
+                    <div class="inner">
+                        <h3>{{ total_tardanzas }}</h3>
+                        <p>Tardanzas Totales</p>
+                    </div>
+                    <div class="icon"><i class="fas fa-clock"></i></div>
+                </div>
+            </div>
+            <div class="col-lg-3 col-6">
+                <div class="small-box bg-success">
+                    <div class="inner">
+                        <h3>{{ porcentaje_asistencia }}<sup style="font-size:20px">%</sup></h3>
+                        <p>Porcentaje de Asistencia</p>
+                    </div>
+                    <div class="icon"><i class="fas fa-check-circle"></i></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Gráficos -->
+        <div class="row">
+            <div class="col-md-8 mb-4">
+                <div class="card">
+                    <div class="card-body">
+                        <h5 class="card-title">Asistencia por Día</h5>
+                        <div class="chart-container" style="height:300px;">
+                            <canvas id="asistenciaChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4 mb-4">
+                <div class="card">
+                    <div class="card-body">
+                        <h5 class="card-title">Proporción Asistencias/Tardanzas</h5>
+                        <div class="chart-container" style="height:300px;">
+                            <canvas id="proporcionChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {% else %}
+        <div class="empty-state">
+            <i class="fas fa-chart-line"></i>
+            <h4>No hay datos disponibles para mostrar.</h4>
+            <p>Cuando se registren asistencias, aparecerán aquí las estadísticas.</p>
+        </div>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}
+
+{% block extra_scripts %}
+{% if tiene_datos %}
+<script>
+    const ctxAsistencia = document.getElementById('asistenciaChart');
+    if (ctxAsistencia) {
+        new Chart(ctxAsistencia.getContext('2d'), {
+            type: 'bar',
+            data: {
+                labels: {{ labels_asistencia|safe }},
+                datasets: [
+                    { label: 'Asistencias', data: {{ data_asistencia|safe }}, backgroundColor: '#0d6efd' },
+                    { label: 'Tardanzas', data: {{ data_tardanzas|safe }}, backgroundColor: '#ffc107' },
+                    { label: 'Faltas', data: {{ data_faltas|safe }}, backgroundColor: '#dc3545' }
+                ]
+            },
+            options: { responsive: true, maintainAspectRatio: false }
+        });
+    }
+
+    const ctxProporcion = document.getElementById('proporcionChart');
+    if (ctxProporcion) {
+        new Chart(ctxProporcion.getContext('2d'), {
+            type: 'doughnut',
+            data: {
+                labels: ['Asistencias', 'Tardanzas', 'Faltas'],
+                datasets: [{
+                    data: [{{ total_asistencias }}, {{ total_tardanzas }}, {{ total_faltas }}],
+                    backgroundColor: ['#0d6efd', '#ffc107', '#dc3545']
+                }]
+            },
+            options: { responsive: true, maintainAspectRatio: false }
+        });
+    }
+</script>
+{% endif %}
+{% endblock %}

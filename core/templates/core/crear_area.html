@@ -1,0 +1,51 @@
+{% extends 'core/base_admin.html' %}
+{% load widget_tweaks %}
+
+{% block title %}Crear Área{% endblock %}
+
+{% block content %}
+<div class="content-header">
+    <div class="container-fluid">
+        <h1 class="m-0 text-dark">Crear Área</h1>
+    </div>
+</div>
+
+<section class="content">
+    <div class="container-fluid d-flex justify-content-center">
+        <div class="card shadow-sm w-100" style="max-width: 600px;">
+            <div class="card-header bg-primary text-white">
+                <h3 class="card-title">Formulario de Registro de Área</h3>
+            </div>
+            <div class="card-body">
+
+                <form method="POST" action="{% url 'crear_area' %}" class="mt-3">
+                    {% csrf_token %}
+
+                    {% for field in form %}
+                        <div class="form-group mb-3">
+                            {{ field.label_tag }}
+                            {{ field|add_class:"form-control" }}
+                            {% if field.help_text %}
+                                <small class="form-text text-muted">{{ field.help_text }}</small>
+                            {% endif %}
+                            {% for error in field.errors %}
+                                <div class="text-danger">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+                    {% endfor %}
+
+                    <div class="d-flex justify-content-end">
+                        <button type="button" onclick="window.location.href='{% url 'gestion_usuarios' %}'" class="btn btn-secondary shadow-sm mr-2">
+                            Cancelar
+                        </button>
+                        <button type="submit" class="btn btn-success shadow-sm">
+                            Crear Área
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}
+

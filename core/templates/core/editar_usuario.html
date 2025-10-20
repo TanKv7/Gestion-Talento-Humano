@@ -1,0 +1,150 @@
+{% extends 'core/base_admin.html' %}
+{% load widget_tweaks %}
+{% block title %}Editar Usuario{% endblock %}
+
+{% block content %}
+<div class="content-header">
+    <div class="container-fluid">
+        <h1 class="m-0 text-dark">Editar Usuario: {{ nombre_usuario }}</h1>
+    </div>
+</div>
+
+<section class="content">
+    <div class="container-fluid d-flex justify-content-center">
+        <div class="card shadow-sm w-100" style="max-width: 600px;">
+            <div class="card-header bg-primary text-white">
+                <h3 class="card-title">Formulario de Edición</h3>
+            </div>
+            <div class="card-body">
+
+                <form method="POST" action="{% url 'editar_usuario' usuario_id %}" class="mt-3">
+                    {% csrf_token %}
+
+                    {% if form.errors %}
+                        <div class="alert alert-danger">
+                            <ul>
+                                {% for field in form %}
+                                    {% for error in field.errors %}
+                                        <li><strong>{{ field.label }}:</strong> {{ error }}</li>
+                                    {% endfor %}
+                                {% endfor %}
+                                {% for error in form.non_field_errors %}
+                                    <li>{{ error }}</li>
+                                {% endfor %}
+                            </ul>
+                        </div>
+                    {% endif %}
+
+                    <div class="form-group mb-3">
+                        {{ form.nombre.label_tag }}
+                        {{ form.nombre|add_class:"form-control" }}
+                    </div>
+                    <div class="form-group mb-3">
+                        {{ form.apellido.label_tag }}
+                        {{ form.apellido|add_class:"form-control" }}
+                    </div>
+                    <div class="form-group mb-3">
+                        {{ form.correo.label_tag }}
+                        {{ form.correo|add_class:"form-control" }}
+                    </div>
+                    <div class="form-group mb-4">
+                        <label>Rol</label>
+                        <input type="text" class="form-control" value="{{ tipo|capfirst }}" readonly>
+                    </div>
+
+                    {% if tipo == "coordinador" %}
+                        {% if form.nivel_acceso %}
+                        <div class="form-group mb-4">
+                            {{ form.nivel_acceso.label_tag }}
+                            {{ form.nivel_acceso|add_class:"form-control" }}
+                        </div>
+                        {% endif %}
+                    {% elif tipo == "practicante" %}
+                        {% if form.area %}
+                        <div class="form-group mb-3">
+                            {{ form.area.label_tag }}
+                            {{ form.area|add_class:"form-control" }}
+                        </div>
+                        {% endif %}
+                        {% if form.fecha_ingreso %}
+                        <div class="form-group mb-3">
+                            {{ form.fecha_ingreso.label_tag }}
+                            {{ form.fecha_ingreso|add_class:"form-control" }}
+                        </div>
+                        {% endif %}
+                        {% if form.fecha_egreso %}
+                        <div class="form-group mb-3">
+                            {{ form.fecha_egreso.label_tag }}
+                            {{ form.fecha_egreso|add_class:"form-control" }}
+                        </div>
+                        {% endif %}
+                        {% if form.dias_presenciales %}
+                        <div class="form-group mb-4">
+                            <label>Días Presenciales</label>
+                            <div class="d-flex flex-wrap">
+                                {% for checkbox in form.dias_presenciales %}
+                                    <div class="day-card m-1">
+                                        {{ checkbox.tag }}
+                                        <label for="{{ checkbox.id_for_label }}">
+                                            {{ checkbox.choice_label }}
+                                        </label>
+                                    </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% endif %}
+                    {% endif %}
+
+                    <div class="d-flex justify-content-end">
+                        <button type="button" onclick="window.location.href='{% url 'gestion_usuarios' %}'" class="btn btn-secondary shadow-sm mr-2">
+                            Cancelar
+                        </button>
+                        <button type="submit" class="btn btn-primary shadow-sm">
+                            Actualizar
+                        </button>
+                    </div>
+                </form>
+
+            </div>
+        </div>
+    </div>
+</section>
+
+<style>
+.day-card {
+    display: flex;
+    align-items: center; 
+    border: 1px solid #ced4da;
+    border-radius: 6px;
+    padding: 8px 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+    user-select: none;
+}
+
+.day-card input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+    margin: 0 8px 0 0;
+    flex-shrink: 0;
+}
+
+.day-card label {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 500;
+    cursor: pointer;
+    line-height: 1.2;
+}
+
+.day-card:hover {
+    background-color: #f8f9fa;
+    border-color: #007bff;
+}
+
+.day-card input[type="checkbox"]:checked + label {
+    color: #007bff;
+}
+</style>
+
+{% endblock %}
