@@ -1,0 +1,41 @@
+python manage.py shell
+
+from core.models import Usuario, Coordinador, Practicante, Area
+
+print("=== USUARIOS ===")
+for u in Usuario.objects.all():
+    print(f"Usuario ID: {u.id}")
+    print(f"  nombre       : {u.nombre}")
+    print(f"  apellido     : {u.apellido}")
+    print(f"  correo       : {u.correo}")
+    print(f"  username     : {u.username}")
+    print(f"  rol          : {u.rol}")
+    print(f"  password     : {u.password}")
+    print("-" * 50)
+
+print("\n=== COORDINADORES ===")
+for c in Coordinador.objects.all():
+    print(f"Coordinador ID: {c.id}")
+    print(f"  usuario.username     : {c.usuario.username}")
+    print(f"  usuario.rol          : {c.usuario.rol}")
+    print(f"  nivel_acceso         : {c.nivel_acceso}")
+    print("-" * 50)
+
+print("\n=== PRACTICANTES ===")
+for p in Practicante.objects.all():
+    area_nombre = p.area.nombre if p.area else "Sin área"
+    print(f"Practicante ID: {p.id}")
+    print(f"  usuario.username     : {p.usuario.username}")
+    print(f"  usuario.rol          : {p.usuario.rol}")
+    print(f"  area                 : {area_nombre}")
+    print(f"  fecha_ingreso        : {p.fecha_ingreso}")
+    print(f"  fecha_egreso         : {p.fecha_egreso}")
+    print(f"  dias_presenciales    : {p.dias_presenciales}")
+    print("-" * 50)
+
+print("\n=== ÁREAS ===")
+for a in Area.objects.all():
+    print(f"Área ID: {a.id}")
+    print(f"  nombre       : {a.nombre}")
+    print(f"  creado_por   : {a.creado_por.usuario.nombre} {a.creado_por.usuario.apellido} ({a.creado_por.usuario.username})")
+    print("-" * 50)
