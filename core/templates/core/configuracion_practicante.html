@@ -1,0 +1,157 @@
+{% extends 'core/base_practicante.html' %}
+{% load static %}
+
+{% block title %}Configuración de Cuenta{% endblock %}
+
+{% block content %}
+<div class="container my-5">
+    <div class="row justify-content-center">
+        <div class="col-lg-10">
+            
+            <!-- Encabezado -->
+            <div class="text-center mb-4">
+                <h2 class="fw-bold text-primary">
+                    <i class="fas fa-user-cog me-2"></i> Configuración 
+                </h2>
+                <p class="text-muted">Actualiza tus datos personales o cambia tu contraseña de acceso</p>
+            </div>
+
+            {% if messages %}
+                {% for message in messages %}
+                    <div class="alert alert-{{ message.tags }} alert-dismissible fade show shadow-sm" role="alert">
+                        <i class="fas fa-info-circle me-2"></i> {{ message }}
+                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button>
+                    </div>
+                {% endfor %}
+            {% endif %}
+
+            <!-- 🔹 Tarjeta de Datos Personales -->
+            <div class="card shadow-lg border-0 mb-4 rounded-4">
+                <div class="card-header text-white fw-semibold py-3 rounded-top-4" 
+                     style="background: linear-gradient(90deg, #0052D4 0%, #4364F7 50%, #6FB1FC 100%);">
+                    <i class="fas fa-id-card me-2"></i> Datos Personales
+                </div>
+
+                <div class="card-body p-4">
+                    <form method="POST" novalidate>
+                        {% csrf_token %}
+                        <input type="hidden" name="form_type" value="datos_personales">
+                        
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label fw-bold">{{ form.nombre.label }}</label>
+                                {{ form.nombre }}
+                            </div>
+
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label fw-bold">{{ form.apellido.label }}</label>
+                                {{ form.apellido }}
+                            </div>
+
+                            <div class="col-md-12 mb-3">
+                                <label class="form-label fw-bold">{{ form.correo.label }}</label>
+                                {{ form.correo }}
+                            </div>
+                        </div>
+
+                        <div class="text-end mt-3">
+                            <button type="submit" class="btn btn-gradient px-4 py-2">
+                                <i class="fas fa-save me-2"></i> Guardar Cambios
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- 🔹 Tarjeta de Cambio de Contraseña -->
+            <div class="card shadow-lg border-0 rounded-4">
+                <div class="card-header text-white fw-semibold py-3 rounded-top-4" 
+                     style="background: linear-gradient(90deg, #007bff 0%, #4099ff 100%);">
+                    <i class="fas fa-key me-2"></i> Cambiar Contraseña
+                </div>
+
+                <div class="card-body p-4">
+                    <div class="alert alert-info small mb-4 shadow-sm">
+                        <i class="fas fa-info-circle me-1"></i> Tu nueva contraseña debe cumplir con los siguientes requisitos:
+                        <ul class="mt-2 mb-0">
+                            <li>Al menos <strong>8 caracteres</strong></li>
+                            <li>Una <strong>mayúscula</strong>, una <strong>minúscula</strong>, un <strong>número</strong> y un <strong>símbolo especial</strong></li>
+                        </ul>
+                    </div>
+
+                    <form method="POST" novalidate>
+                        {% csrf_token %}
+                        <input type="hidden" name="form_type" value="cambiar_contraseña">
+
+                        <div class="row">
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label fw-bold">Contraseña Actual</label>
+                                {{ form.password_actual }}
+                            </div>
+
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label fw-bold">Nueva Contraseña</label>
+                                {{ form.nueva_password }}
+                            </div>
+
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label fw-bold">Confirmar Contraseña</label>
+                                {{ form.confirmar_password }}
+                            </div>
+                        </div>
+
+                        <div class="text-end mt-3">
+                            <button type="submit" class="btn btn-outline-primary px-4 py-2">
+                                <i class="fas fa-sync-alt me-2"></i> Actualizar Contraseña
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+{% block extra_css %}
+<style>
+    /* 🔹 Mejorar campos del formulario */
+    .form-control {
+        border-radius: 10px;
+        border: 1px solid #d0d7e2;
+        padding: 10px 12px;
+        transition: all 0.2s ease;
+    }
+    .form-control:focus {
+        border-color: #0052D4;
+        box-shadow: 0 0 4px rgba(0, 82, 212, 0.4);
+    }
+
+    /* 🔹 Botón con gradiente */
+    .btn-gradient {
+        background: linear-gradient(90deg, #0052D4 0%, #4364F7 50%, #6FB1FC 100%);
+        color: #fff;
+        border: none;
+        border-radius: 10px;
+        font-weight: 600;
+        transition: all 0.3s ease;
+    }
+    .btn-gradient:hover {
+        transform: scale(1.02);
+        box-shadow: 0 3px 10px rgba(67,100,247,0.4);
+    }
+
+    .card {
+        border-radius: 15px;
+        overflow: hidden;
+        background-color: #fff;
+    }
+
+    .alert-info {
+        background-color: #eef6ff;
+        border-color: #cde3ff;
+        color: #0052D4;
+    }
+</style>
+{% endblock %}
+{% endblock %}

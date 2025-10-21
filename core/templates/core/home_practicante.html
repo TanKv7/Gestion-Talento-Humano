@@ -1,0 +1,174 @@
+{% extends 'core/base_practicante.html' %}
+
+{% block title %}Inicio | Practicante{% endblock %}
+{% block active_inicio %}active{% endblock %}
+
+{% block extra_css %}
+<style>
+    .card {
+        border: none; border-radius: 8px;
+        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.08);
+    }
+    .card-title {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding-right: 0.25rem;
+    }
+    .card-title h5 { margin: 0; }
+    .card-title span { font-size: 1.8rem; font-weight: bold; }
+    .chart-container, .proporcion-container {
+        width: 100%; height: 300px;
+    }
+    .alert-custom { margin-bottom: 1.5rem; }
+    .stat-number {
+        font-size: 1.3rem; 
+        font-weight: bold;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container mt-5">
+    <div class="content-header text-center">
+        <!-- ✅ Se muestra el nombre y apellido directamente del usuario autenticado -->
+        <h1>Bienvenido, {{ usuario.nombre }} {{ usuario.apellido }}</h1>
+        <p class="lead">Visualiza tu progreso de asistencia.</p>
+    </div>
+
+    {% if total_asistencias or tardanzas or faltas %}
+        <form method="get" class="mb-4 text-center">
+            <label for="mes" class="form-label fw-semibold">Filtrar por mes:</label>
+            <input type="month" id="mes" name="mes" value="{{ mes_actual }}" class="form-control d-inline-block w-auto mx-2">
+            <button type="submit" class="btn btn-outline-primary">Aplicar</button>
+        </form>
+
+        {% if tardanzas > 3 %}
+        <div class="alert alert-warning text-center alert-custom">
+            <i class="fas fa-exclamation-triangle"></i> Has tenido varias tardanzas este mes. ¡Intenta mejorar!
+        </div>
+        {% endif %}
+
+        <section class="content">
+            <div class="container-fluid">
+                <div class="row justify-content-center">
+                    <div class="col-md-3 mb-4">
+                        <div class="card bg-success bg-opacity-25 text-success">
+                            <div class="card-body">
+                                <div class="card-title">
+                                    <h5><i class="fas fa-check-circle me-2"></i> Asistencias completas</h5>
+                                    <span class="stat-number">{{ total_asistencias }}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3 mb-4">
+                        <div class="card bg-danger bg-opacity-25 text-danger">
+                            <div class="card-body">
+                                <div class="card-title">
+                                    <h5><i class="fas fa-sign-out-alt me-2"></i> Salidas antes de horario</h5>
+                                    <span class="stat-number">{{ salidas_anticipadas }}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3 mb-4">
+                        <div class="card bg-warning bg-opacity-25 text-warning">
+                            <div class="card-body">
+                                <div class="card-title">
+                                    <h5><i class="fas fa-clock me-2"></i> Tardanzas</h5>
+                                    <span class="stat-number">{{ tardanzas }}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3 mb-4">
+                        <div class="card bg-info bg-opacity-25 text-info">
+                            <div class="card-body">
+                                <div class="card-title">
+                                    <h5><i class="fas fa-percentage me-2"></i> Puntualidad</h5>
+                                    <span class="stat-number">{{ puntualidad }}%</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-8 mb-4">
+                        <div class="card">
+                            <div class="card-body">
+                                <h5 class="card-title">Asistencia por Día</h5>
+                                <div class="chart-container">
+                                    <canvas id="asistenciaChart"></canvas>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4 mb-4">
+                        <div class="card">
+                            <div class="card-body">
+                                <h5 class="card-title">Proporción Asistencias/Tardanzas</h5>
+                                <div class="proporcion-container">
+                                    <canvas id="proporcionChart"></canvas>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    {% else %}
+        <!-- ✅ Si no hay registros, muestra el mensaje de “sin datos” -->
+        <div class="d-flex justify-content-center align-items-center mt-5">
+            <div class="text-center p-5 bg-light border rounded shadow-sm" style="max-width: 500px; width: 100%;">
+                <i class="fas fa-calendar-times fa-3x text-primary mb-3"></i>
+                <h4 class="fw-semibold text-secondary">Sin registros encontrados</h4>
+                <p class="text-muted mb-0">Aún no se han registrado asistencias.</p>
+            </div>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+    // Gráfico de barras: Asistencia por día
+    const ctxAsistencia = document.getElementById('asistenciaChart');
+    if (ctxAsistencia) {
+        new Chart(ctxAsistencia.getContext('2d'), {
+            type: 'bar',
+            data: {
+                labels: {{ labels_asistencia|safe }},
+                datasets: [
+                    { label: 'Asistencias', data: {{ data_asistencia|safe }}, backgroundColor: '#0d6efd' },
+                    { label: 'Tardanzas', data: {{ data_tardanzas|safe }}, backgroundColor: '#ffc107' },
+                    { label: 'Faltas', data: {{ data_faltas|safe }}, backgroundColor: '#dc3545' }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: { y: { beginAtZero: true } }
+            }
+        });
+    }
+
+    // Gráfico de proporción
+    const ctxProporcion = document.getElementById('proporcionChart');
+    if (ctxProporcion) {
+        new Chart(ctxProporcion.getContext('2d'), {
+            type: 'doughnut',
+            data: {
+                labels: ['Asistencias', 'Tardanzas', 'Faltas'],
+                datasets: [{
+                    data: [{{ total_asistencias }}, {{ tardanzas }}, {{ faltas }}],
+                    backgroundColor: ['#0d6efd', '#ffc107', '#dc3545']
+                }]
+            },
+            options: { responsive: true, maintainAspectRatio: false }
+        });
+    }
+</script>
+{% endblock %}

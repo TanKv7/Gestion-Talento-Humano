@@ -22,4 +22,5 @@ urlpatterns = [
     path('areas/eliminar/<int:area_id>/', views.eliminar_area, name='eliminar_area'),
 
     path('configuracion/', views.configuracion, name='configuracion'),
+    path('configuracion-practicante/', views.configuracion_practicante, name='configuracion_practicante'),
 ]

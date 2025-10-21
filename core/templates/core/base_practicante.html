@@ -1,0 +1,104 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{% block title %}Inicio Usuario{% endblock %}</title>
+
+    <!-- Bootstrap y FontAwesome -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" rel="stylesheet" />
+
+    <style>
+        html, body {
+            height: 100%; margin: 0; display: flex; flex-direction: column;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f8f9fa;
+        }
+        .flex-grow-1 { flex: 1; display: flex; flex-direction: column; }
+        nav.navbar {
+            background: linear-gradient(90deg, #0052D4 0%, #4364F7 50%, #6FB1FC 100%);
+            box-shadow: 0 4px 15px rgba(0, 82, 212, 0.3); padding: 0.7rem 1rem;
+        }
+        nav.navbar .navbar-brand img { height: 50px; transition: transform 0.3s ease; }
+        nav.navbar .navbar-brand img:hover { transform: scale(1.05); }
+        nav.navbar .nav-link {
+            font-weight: 600; color: #e3e9ff;
+            transition: background-color 0.25s ease, color 0.25s ease;
+            padding: 8px 14px; border-radius: 6px; margin-left: 6px;
+        }
+        nav.navbar .nav-link:hover,
+        nav.navbar .nav-link.active {
+            background-color: rgba(255, 255, 255, 0.3);
+            color: #fff; text-shadow: 0 0 5px rgba(255,255,255,0.7);
+        }
+        nav.navbar .dropdown-menu {
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0, 82, 212, 0.4); border: none;
+        }
+        nav.navbar .dropdown-item {
+            font-weight: 500; color: #0052D4; transition: background-color 0.2s ease;
+        }
+        nav.navbar .dropdown-item:hover {
+            background-color: #4364F7; color: white;
+        }
+        .footer {
+            background: linear-gradient(90deg, #0052D4 0%, #4364F7 50%, #6FB1FC 100%);
+            color: white; padding: 0.5rem 0;
+            box-shadow: 0 -3px 10px rgba(67, 100, 247, 0.4);
+            font-weight: 600; font-size: 0.9rem; text-align: center; flex-shrink: 0;
+        }
+        .footer a { color: #e3e9ff; text-decoration: underline; font-weight: 700; }
+        .footer a:hover { color: #ffffff; text-decoration: none; }
+    </style>
+
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+
+<nav class="navbar navbar-expand-lg navbar-dark">
+    <div class="container-fluid">
+        <a class="navbar-brand" href="#">
+            <img src="{% static 'img/logoJAP.png' %}" alt="Logo" />
+        </a>
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+
+        <div class="collapse navbar-collapse" id="navbarNav">
+            <ul class="navbar-nav ms-auto">
+                <li class="nav-item"><a class="nav-link {% block active_inicio %}{% endblock %}" href="{% url 'home_practicante' %}">Inicio</a></li>
+                <li class="nav-item"><a class="nav-link {% block active_registro %}{% endblock %}" href="">Registrar Asistencia</a></li>
+                <li class="nav-item"><a class="nav-link {% block active_dia %}{% endblock %}" href="">Asistencias por día</a></li>
+                <li class="nav-item"><a class="nav-link {% block active_horario %}{% endblock %}" href="">Mi horario</a></li>
+                <li class="nav-item dropdown">
+                    <a class="nav-link dropdown-toggle" href="#" id="navbarDropdown" role="button" data-bs-toggle="dropdown">
+                        <i class="fas fa-user"></i> Mi Cuenta
+                    </a>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                        <li><a class="dropdown-item" href="{% url 'configuracion_practicante' %}">Configuración</a></li>
+                        <li><hr class="dropdown-divider"></li>
+                        <li><a class="dropdown-item" href="{% url 'logout' %}">Cerrar sesión</a></li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<main class="flex-grow-1">
+    {% block content %}
+    {% endblock %}
+</main>
+
+<footer class="footer text-center">
+    <div class="container">
+        <p>&copy; 2025 Junior Achievement. Todos los derechos reservados.</p>
+    </div>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+{% block extra_js %}{% endblock %}
+</body>
+</html>

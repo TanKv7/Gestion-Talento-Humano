@@ -6,11 +6,14 @@ from django.contrib.auth import update_session_auth_hash
 from django.contrib import messages
 from .models import Usuario, Coordinador, Practicante, Area
 from .forms import CoordinadorEdicionForm, PracticanteEdicionForm, AreaForm, CoordinadorForm, PracticanteForm, ConfiguracionForm
+from datetime import date
 
 
 def es_coordinador(user):
     return user.rol == "COORDINADOR" and hasattr(user, "coordinador")
 
+def es_practicante(user):
+    return user.rol == "PRACTICANTE" and hasattr(user, "practicante")
 
 # LOGIN
 def login_view(request):
@@ -32,7 +35,7 @@ def login_view(request):
                         if user.coordinador.nivel_acceso == "ADMIN":
                             return redirect('home_admin')
                         elif user.coordinador.nivel_acceso == "SUPERVISOR":
-                            return redirect('gestion_usuarios')
+                            return redirect('home_admin')
                 elif user.rol == "PRACTICANTE":
                     return redirect('home_practicante')
 
@@ -44,29 +47,48 @@ def login_view(request):
 
     return render(request, 'core/login.html', {'error': error})
 
-
 # LOGOUT
 def logout_view(request):
     logout(request)
     return redirect('login')
 
 
-# VISTA PRINCIPAL (ADMIN)
+# VISTA PRINCIPAL (COORDINADOR: ADMIN o SUPERVISOR)
 @login_required
+@user_passes_test(lambda u: u.rol == "COORDINADOR" and hasattr(u, "coordinador"))
 def home_admin(request):
+    coordinador = request.user.coordinador  # accede al perfil Coordinador
+
     context = {
         "usuario": request.user,
+        "nivel_acceso": coordinador.nivel_acceso,  # puede ser ADMIN o SUPERVISOR
         "tiene_datos": False,
-        "todos_los_usuarios": Usuario.objects.all()
+        "todos_los_usuarios": Usuario.objects.all(),
     }
-    return render(request, "core/admin_dashboard.html", context)
 
+    return render(request, "core/admin_dashboard.html", context)
 
 # VISTA PRINCIPAL (PRACTICANTE)
 @login_required
+@user_passes_test(es_practicante)
 def home_practicante(request):
-    return render(request, "core/home_practicante.html", {"usuario": request.user})
+    usuario = request.user
+    context = {
+        "usuario": usuario, 
+        "mes_actual": date.today().strftime("%Y-%m"),  
+        # Datos vacíos para mostrar la pantalla "sin registros"
+        "total_asistencias": 0,
+        "tardanzas": 0,
+        "faltas": 0,
+        "salidas_anticipadas": 0,
+        "puntualidad": 0,
+        "labels_asistencia": [],
+        "data_asistencia": [],
+        "data_tardanzas": [],
+        "data_faltas": [],
+    }
 
+    return render(request, "core/home_practicante.html", context)
 
 # Gestión de usuarios
 @login_required
@@ -288,3 +310,54 @@ def configuracion(request):
         form = ConfiguracionForm(instance=user)
 
     return render(request, 'core/configuracion.html', {'form': form})
+
+#----------PRACTICANTES-----------------------
+@login_required
+@user_passes_test(lambda u: hasattr(u, 'practicante'))
+def configuracion_practicante(request):
+    user = request.user
+
+    if request.method == "POST":
+        form_type = request.POST.get('form_type')
+
+        # 🔹 Actualizar datos personales
+        if form_type == "datos_personales":
+            form = ConfiguracionForm(request.POST, instance=user)
+            if form.is_valid():
+                form.save()
+                messages.success(request, "Datos personales actualizados correctamente.")
+                return redirect('configuracion_practicante')
+
+        # 🔹 Cambiar contraseña
+        elif form_type == "cambiar_contraseña":
+            password_actual = request.POST.get('password_actual')
+            nueva_password = request.POST.get('nueva_password')
+            confirmar_password = request.POST.get('confirmar_password')
+
+            if not password_actual or not nueva_password or not confirmar_password:
+                messages.error(request, "Por favor completa todos los campos.")
+                return redirect('configuracion_practicante')
+
+            if not user.check_password(password_actual):
+                messages.error(request, "La contraseña actual no es correcta.")
+                return redirect('configuracion_practicante')
+
+            if nueva_password != confirmar_password:
+                messages.error(request, "Las nuevas contraseñas no coinciden.")
+                return redirect('configuracion_practicante')
+
+            if not re.match(r'^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$', nueva_password):
+                messages.error(request, "La nueva contraseña no cumple los requisitos de seguridad.")
+                return redirect('configuracion_practicante')
+
+            user.set_password(nueva_password)
+            user.save()
+            update_session_auth_hash(request, user)
+            messages.success(request, "Contraseña actualizada correctamente.")
+            return redirect('configuracion_practicante')
+
+    else:
+        form = ConfiguracionForm(instance=user)
+
+    return render(request, 'core/configuracion_practicante.html', {'form': form})
+
