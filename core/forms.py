@@ -1,7 +1,7 @@
 import string, random
 from django import forms
 from django.core.mail import send_mail
-from .models import Usuario, Coordinador, Practicante, Area
+from .models import Usuario, Coordinador, Practicante, Area, Horario, TipoHorario
 
 # Función para generar contraseña segura
 def generar_contrasena_segura(longitud=12):
@@ -437,3 +437,32 @@ class ConfiguracionForm(forms.ModelForm):
             'apellido': forms.TextInput(attrs={'class': 'form-control'}),
             'correo': forms.EmailInput(attrs={'class': 'form-control'}),
         }
+
+class HorarioForm(forms.ModelForm):
+    class Meta:
+        model = Horario
+        fields = ['dia', 'hora_entrada', 'hora_salida', 'bloque', 'tipo_horario']
+        widgets = {
+            'dia': forms.Select(attrs={'class': 'form-control'}),
+            'hora_entrada': forms.TimeInput(attrs={'class': 'form-control', 'type': 'time'}),
+            'hora_salida': forms.TimeInput(attrs={'class': 'form-control', 'type': 'time'}),
+            'bloque': forms.NumberInput(attrs={'class': 'form-control', 'min': 1}),
+            'tipo_horario': forms.Select(attrs={'class': 'form-control'}),
+        }
+        labels = {
+            'dia': 'Día',
+            'hora_entrada': 'Hora de Entrada',
+            'hora_salida': 'Hora de Salida',
+            'bloque': 'Bloque',
+            'tipo_horario': 'Tipo de Horario',
+        }
+
+    def clean(self):
+        cleaned_data = super().clean()
+        hora_entrada = cleaned_data.get('hora_entrada')
+        hora_salida = cleaned_data.get('hora_salida')
+
+        if hora_entrada and hora_salida and hora_salida <= hora_entrada:
+            raise forms.ValidationError("La hora de salida debe ser posterior a la hora de entrada.")
+
+        return cleaned_data

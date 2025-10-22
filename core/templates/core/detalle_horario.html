@@ -1,0 +1,181 @@
+{% extends 'core/base_admin.html' %}
+{% load static %}
+
+{% block title %}Horario de {{ usuario.username }}{% endblock %}
+
+{% block extra_css %}
+<link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.css" rel="stylesheet" />
+<style>
+/* 1. Tarjeta Principal más compacta y centrada */
+.card { 
+    margin: 1.5rem auto; /* Un poco menos de margen */
+    padding: 1.5rem; /* Un poco menos de padding */
+    max-width: 1000px; /* Reducimos el ancho máximo */
+    border-radius: 12px; 
+    box-shadow: 0 4px 16px rgba(0,0,0,0.08); /* Sombra más sutil */
+    background-color: #fff;
+}
+
+/* 2. Estilos de Título y Botón de Regreso */
+.d-flex.justify-content-between.align-items-center.mb-4 {
+    max-width: 1000px;
+    margin: 0 auto 1.5rem auto; /* Centrar el encabezado con la tarjeta */
+}
+h2 { font-weight: 700; color: #1E3A8A; font-size: 1.5rem; }
+.estado-horario { font-weight: 600; padding: 0.3rem 0.8rem; border-radius: 8px; margin-left: 0.75rem; display: inline-block; font-size: 0.9rem; }
+.btn-secondary { background-color: #6c757d; border-color: #6c757d; font-size: 0.9rem;}
+
+/* 3. Leyenda de colores más compacta */
+.badge { 
+    font-size: 0.85rem; 
+    padding: 0.4em 0.8em; 
+    border-radius: 20px; 
+    font-weight: 600; 
+}
+.badge-ja { background-color: #4F8DF5; color: #fff; }
+.badge-ja-presencial { background-color: #1E3A8A; color: #fff; }
+.badge-otro { background-color: #43A047; color: #fff; }
+.badge-presencial { background-color: #FB8C00; color: #fff; }
+
+/* 4. Total de horas */
+#total-horas {
+    font-size: 1.0rem; 
+    font-weight: 600; 
+    color: #1E3A8A; 
+    margin-top: 1.5rem;
+}
+
+/* 5. FullCalendar: Compactación y Diseño */
+.fc {
+    border-radius: 8px; /* Borde más sutil */
+    overflow: hidden;
+    font-family: 'Inter', sans-serif;
+}
+.fc-col-header-cell {
+    background: #e3f2fd !important; /* Degradado más plano */
+    border-bottom: 1px solid #90caf9 !important; /* Borde más fino */
+}
+.fc-col-header-cell-cushion {
+    padding: 0.5rem; /* Menos padding en el encabezado */
+    font-size: 0.9rem; /* Fuente más pequeña */
+}
+.fc-timegrid-slot-label {
+    /* Ajuste para que las etiquetas de tiempo sean más pequeñas */
+    font-size: 0.85rem;
+}
+.fc-theme-standard td, .fc-theme-standard th {
+    border-color: #e5e7eb !important;
+}
+.fc-event {
+    border-radius: 6px; /* Borde más pequeño */
+    font-weight: 500; 
+    font-size: 0.85rem; /* Fuente más pequeña en el evento */
+    padding: 4px 8px; /* Menos padding en el evento */
+    transition: none; /* Quitamos la transición de hover para mayor simplicidad */
+}
+/* Evitar el hover transform para mantener el layout estático */
+.fc-event:hover {
+    transform: none;
+    box-shadow: none;
+}
+
+#calendario {
+    min-height: 500px; 
+    height: auto !important; 
+    display: flex;
+    flex-direction: column;
+}
+
+/* Quitar padding/margen extra de la cuadrícula de horas */
+.fc-timegrid-body,
+.fc-timegrid-body > * {
+    padding: 0 !important;
+    margin: 0 !important;
+}
+
+/* Ajustar altura de eventos y slots */
+.fc-timegrid-slot {
+    height: 2rem !important; /* puedes ajustar según tu gusto */
+}
+
+.fc-timegrid-slots {
+    flex: 1 1 auto;
+}
+
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-4 px-4">
+
+    <!-- Header -->
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2>
+            Horario de {{ usuario.nombre }} {{ usuario.apellido }}
+            {% if horario_enviado %}
+                <span class="estado-horario estado-aprobado">✅ Horario enviado</span>
+            {% endif %}
+        </h2>
+        <a href="{% url 'gestion_horarios' %}" class="btn btn-secondary">
+            <i class="fas fa-arrow-left"></i> Regresar
+        </a>
+    </div>
+
+    <div class="card">
+
+        {% if eventos|length > 0 %}
+            <div id="calendario" style="min-height:500px;"></div>
+            <div id="total-horas" class="text-center mt-3">
+                Total de horas JA: <strong>{{ total_horas_ja }}</strong> h
+            </div>
+        {% else %}
+            <div class="empty-state">
+                <i class="fas fa-calendar-times"></i>
+                <p>Este practicante aún no tiene horarios registrados.</p>
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const calendarEl = document.getElementById('calendario');
+    if (!calendarEl) return;
+
+    const eventos = JSON.parse('{{ eventos_json|escapejs }}') || [];
+
+    const calendar = new FullCalendar.Calendar(calendarEl, {
+        initialView: 'timeGridWeek',
+        locale: 'es',
+        firstDay: 1,
+        slotMinTime: '07:00:00',
+        slotMaxTime: '23:00:00',
+        allDaySlot: false,
+        headerToolbar: false,
+        height: 'auto',          // altura total automática
+        contentHeight: 'auto',   // contenido ajustado a eventos
+        events: eventos,
+        eventContent: function(arg) {
+            const ev = arg.event.extendedProps || {};
+            let icono = '';
+            if (ev.tipo === 'JA' && ev.presencial) icono = '🏢 ';
+            else if (ev.tipo === 'JA') icono = '💻 ';
+            else if (ev.tipo === 'Clase') icono = '📚 ';
+
+            const container = document.createElement('div');
+            container.style.fontSize = '0.9rem';
+            container.innerHTML = `<b>${arg.event.title}</b><br><span>${icono}${arg.event.startStr.slice(11,16)} - ${arg.event.endStr.slice(11,16)}</span>`;
+            return { domNodes: [container] };
+        },
+    });
+    calendar.render();
+
+
+    calendar.render();
+});
+</script>
+{% endblock %}
+

@@ -1,0 +1,320 @@
+{% extends 'core/base_practicante.html' %}
+{% load static %}
+
+{% block title %}Registrar Horario{% endblock %}
+{% block active_horario %}active{% endblock %}
+
+{% block extra_css %}
+<style>
+.card { margin: 2rem auto; padding: 2rem; max-width: 800px; border-radius: 15px; box-shadow: 0 8px 25px rgba(0,0,0,0.15); background-color: #fff; }
+.form-label { font-size: 1.3rem; font-weight: 700; text-align: center; display: block; margin-bottom: 1rem; }
+.btn-step { min-width: 120px; margin: 0 10px; padding: 0.6rem 1.2rem; font-size: 1rem; border-radius: 50px; font-weight: 600; transition: transform 0.2s ease, box-shadow 0.2s ease; }
+.btn-step:hover { transform: scale(1.05); box-shadow: 0 6px 15px rgba(0,0,0,0.2); }
+.btn-selected { background-color: #0d6efd; color: #fff; border-color: #0d6efd; }
+.d-none { display: none !important; }
+
+.block-card { 
+    border: 1px solid #dee2e6; 
+    border-radius: 10px; 
+    padding: 10px; 
+    margin-bottom: 10px; 
+    background-color: #f8f9fa; 
+    position: relative;
+}
+.block-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 5px; }
+
+.btn-remove { 
+    position: absolute;
+    top: -8px;
+    right: -8px;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background-color: #dc3545;
+    color: white;
+    font-weight: bold;
+    font-size: 16px;
+    border: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.btn-remove:hover {
+    background-color: #c82333;
+    transform: scale(1.2);
+    box-shadow: 0 3px 6px rgba(0,0,0,0.2);
+}
+
+#mensajeValidacion { 
+    position: fixed; 
+    bottom: 20px; 
+    right: 20px; 
+    z-index: 10000; 
+    max-width: 300px; 
+    padding: 15px; 
+    border-radius: 5px; 
+    background-color: #fff3cd; 
+    color: #856404; 
+    border: 1px solid #ffeeba; 
+    display: none; 
+    box-shadow:0 4px 8px rgba(0,0,0,0.2);
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-5 px-4">
+    <div class="content-header text-center mb-4">
+        <h1 class="fw-bold">Registrar Horario</h1>
+        <p class="lead text-secondary">Responde las preguntas para registrar tus bloques de horario.</p>
+    </div>
+
+    <div class="card">
+        <form id="formRegistroHorario" method="post" action="{% url 'registrar_horario' %}">
+            {% csrf_token %}
+            <div id="mensajeValidacion"></div>
+
+            <!-- Pregunta 1: Universidad -->
+            <div id="preguntaUniversidad" class="mb-3">
+                <label class="form-label">¿Estás en la universidad?</label>
+                <div class="d-flex justify-content-center gap-3">
+                    <button type="button" class="btn btn-outline-secondary btn-step" id="btnClaseSi">Sí</button>
+                    <button type="button" class="btn btn-outline-secondary btn-step" id="btnClaseNo">No</button>
+                </div>
+            </div>
+
+            <!-- Sección Clases -->
+            <div id="seccionClases" class="d-none mb-4">
+                <h5>Registrar horas de clase</h5>
+                <div id="bloquesClases">
+                    {% for bloque in bloques_clase %}
+                        <div class="block-card">
+                            <div class="block-row">
+                                <select class="form-select form-select-sm" name="clase_dia_{{ forloop.counter }}">
+                                    {% for dia in dias_semana %}
+                                        <option value="{{ dia }}" {% if bloque.dia == dia %}selected{% endif %}>{{ dia }}</option>
+                                    {% endfor %}
+                                </select>
+                                <input type="time" class="form-control form-control-sm" name="clase_entrada_{{ forloop.counter }}" value="{{ bloque.entrada }}" required>
+                                <input type="time" class="form-control form-control-sm" name="clase_salida_{{ forloop.counter }}" value="{{ bloque.salida }}" required>
+                            </div>
+                            <button type="button" class="btn-remove" onclick="this.parentElement.remove();">&times;</button>
+                        </div>
+                    {% endfor %}
+                </div>
+                <button type="button" class="btn btn-success btn-sm" id="agregarBloqueClase">Agregar Bloque</button>
+                <div class="text-center mt-3">
+                    <button type="button" class="btn btn-primary" id="continuarDesdeClases">Siguiente</button>
+                </div>
+            </div>
+
+            <!-- Pregunta 2: Trabajo -->
+            <div id="preguntaTrabajo" class="d-none mb-3">
+                <label class="form-label">¿Tienes trabajo actualmente?</label>
+                <div class="d-flex justify-content-center gap-3">
+                    <button type="button" class="btn btn-outline-secondary btn-step" id="btnTrabajoSi">Sí</button>
+                    <button type="button" class="btn btn-outline-secondary btn-step" id="btnTrabajoNo">No</button>
+                </div>
+            </div>
+
+            <!-- Sección Laboral -->
+            <div id="seccionLaboral" class="d-none mb-4">
+                <h5>Registrar horas laborales</h5>
+                <div id="bloquesLaboral">
+                    {% for bloque in bloques_laboral %}
+                        <div class="block-card">
+                            <div class="block-row">
+                                <select class="form-select form-select-sm" name="laboral_dia_{{ forloop.counter }}">
+                                    {% for dia in dias_semana %}
+                                        <option value="{{ dia }}" {% if bloque.dia == dia %}selected{% endif %}>{{ dia }}</option>
+                                    {% endfor %}
+                                </select>
+                                <input type="time" class="form-control form-control-sm" name="laboral_entrada_{{ forloop.counter }}" value="{{ bloque.entrada }}" required>
+                                <input type="time" class="form-control form-control-sm" name="laboral_salida_{{ forloop.counter }}" value="{{ bloque.salida }}" required>
+                            </div>
+                            <button type="button" class="btn-remove" onclick="this.parentElement.remove();">&times;</button>
+                        </div>
+                    {% endfor %}
+                </div>
+                <button type="button" class="btn btn-success btn-sm" id="agregarBloqueLaboral">Agregar Bloque</button>
+            </div>
+
+            <!-- Sección JA -->
+            <div id="seccionJA" class="d-none mb-4">
+                <h5>Registrar horas JA</h5>
+                <div id="bloquesJA">
+                    {% for bloque in bloques_ja %}
+                        <div class="block-card">
+                            <div class="block-row">
+                                <select class="form-select form-select-sm" name="ja_dia_{{ forloop.counter }}">
+                                    {% for dia in dias_semana %}
+                                        <option value="{{ dia }}" {% if bloque.dia == dia %}selected{% endif %}>{{ dia }}</option>
+                                    {% endfor %}
+                                </select>
+                                <input type="time" class="form-control form-control-sm" name="ja_entrada_{{ forloop.counter }}" value="{{ bloque.entrada }}" required>
+                                <input type="time" class="form-control form-control-sm" name="ja_salida_{{ forloop.counter }}" value="{{ bloque.salida }}" required>
+                            </div>
+                            <button type="button" class="btn-remove" onclick="this.parentElement.remove();">&times;</button>
+                        </div>
+                    {% endfor %}
+                </div>
+                <button type="button" class="btn btn-success btn-sm" id="agregarBloqueJA">Agregar Bloque</button>
+            </div>
+
+            <!-- Botón Guardar -->
+            <div id="guardarHorario" class="text-center mt-3 d-none">
+                <button type="submit" class="btn btn-primary btn-lg px-5">Guardar Horario</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const btnClaseSi = document.getElementById('btnClaseSi');
+    const btnClaseNo = document.getElementById('btnClaseNo');
+    const btnTrabajoSi = document.getElementById('btnTrabajoSi');
+    const btnTrabajoNo = document.getElementById('btnTrabajoNo');
+
+    const seccionClases = document.getElementById('seccionClases');
+    const seccionLaboral = document.getElementById('seccionLaboral');
+    const seccionJA = document.getElementById('seccionJA');
+    const guardarHorario = document.getElementById('guardarHorario');
+
+    const preguntaUniversidad = document.getElementById('preguntaUniversidad');
+    const preguntaTrabajo = document.getElementById('preguntaTrabajo');
+
+    const form = document.getElementById('formRegistroHorario');
+    const mensajeValidacion = document.getElementById('mensajeValidacion');
+
+    function mostrarMensaje(msg) {
+        mensajeValidacion.innerText = msg;
+        mensajeValidacion.style.display = 'block';
+        setTimeout(()=>{mensajeValidacion.style.display='none';},5000);
+    }
+
+    function crearBloque(contenedorId, tipo) {
+        const contenedor = document.getElementById(contenedorId);
+        const index = contenedor.children.length + 1;
+        const div = document.createElement('div');
+        div.className = 'block-card';
+        div.innerHTML = `
+            <div class="block-row">
+                <select class="form-select form-select-sm" name="${tipo}_dia_${index}">
+                    <option value="LUNES">Lunes</option>
+                    <option value="MARTES">Martes</option>
+                    <option value="MIÉRCOLES">Miércoles</option>
+                    <option value="JUEVES">Jueves</option>
+                    <option value="VIERNES">Viernes</option>
+                    <option value="SÁBADO">Sábado</option>
+                    <option value="DOMINGO">Domingo</option>
+                </select>
+                <input type="time" class="form-control form-control-sm" name="${tipo}_entrada_${index}" required>
+                <input type="time" class="form-control form-control-sm" name="${tipo}_salida_${index}" required>
+            </div>
+            <button type="button" class="btn-remove" onclick="this.parentElement.remove();">&times;</button>
+        `;
+        contenedor.appendChild(div);
+    }
+
+    function validarBloquesJA() {
+        const bloques = document.querySelectorAll('#bloquesJA .block-card');
+        for (let bloque of bloques) {
+            const entrada = bloque.querySelector('input[name^="ja_entrada"]').value;
+            const salida = bloque.querySelector('input[name^="ja_salida"]').value;
+            if (!entrada || !salida) continue;
+
+            const [hE, mE] = entrada.split(":").map(Number);
+            const [hS, mS] = salida.split(":").map(Number);
+
+            const inicio = hE*60 + mE;
+            const fin = hS*60 + mS;
+
+            if (inicio >= fin) {
+                mostrarMensaje("Hora de entrada debe ser menor a hora de salida.");
+                return false;
+            }
+
+            if ((inicio >= 13*60 && inicio <= 13*60+59) || (fin >= 13*60+1 && fin <= 14*60)) {
+                mostrarMensaje("Bloques JA no pueden iniciar entre 13:00-13:59 ni finalizar entre 13:01-14:00.");
+                return false;
+            }
+
+            if ((fin - inicio) < 90) {
+                mostrarMensaje("Duración mínima de bloque JA: 1h30.");
+                return false;
+            }
+        }
+        return true;
+    }
+
+    form.addEventListener('submit', function(e){
+        if (!validarBloquesJA()) e.preventDefault();
+    });
+
+    btnClaseSi.addEventListener('click', ()=>{
+        btnClaseSi.classList.add('btn-selected'); btnClaseNo.classList.remove('btn-selected');
+        seccionClases.classList.remove('d-none');
+        preguntaUniversidad.classList.add('d-none');
+        preguntaTrabajo.classList.add('d-none');
+        seccionLaboral.classList.add('d-none'); 
+        seccionJA.classList.add('d-none');
+        guardarHorario.classList.add('d-none');
+    });
+
+    btnClaseNo.addEventListener('click', ()=>{
+        btnClaseNo.classList.add('btn-selected'); btnClaseSi.classList.remove('btn-selected');
+        seccionClases.classList.add('d-none');
+        preguntaUniversidad.classList.add('d-none');
+        preguntaTrabajo.classList.remove('d-none');
+        seccionLaboral.classList.add('d-none'); 
+        seccionJA.classList.add('d-none');
+        guardarHorario.classList.add('d-none');
+    });
+
+    btnTrabajoSi.addEventListener('click', ()=>{
+        btnTrabajoSi.classList.add('btn-selected'); btnTrabajoNo.classList.remove('btn-selected');
+        preguntaTrabajo.classList.add('d-none');
+        seccionLaboral.classList.remove('d-none');
+        seccionJA.classList.add('d-none');
+        guardarHorario.classList.remove('d-none');
+    });
+
+    btnTrabajoNo.addEventListener('click', ()=>{
+        btnTrabajoNo.classList.add('btn-selected'); btnTrabajoSi.classList.remove('btn-selected');
+        preguntaTrabajo.classList.add('d-none');
+        seccionLaboral.classList.add('d-none');
+
+        // Mostrar JA solo si no hay bloques de clase ni laborales
+        const hayClases = document.querySelectorAll('#bloquesClases .block-card').length > 0;
+        const hayLaboral = document.querySelectorAll('#bloquesLaboral .block-card').length > 0;
+        if (!hayClases && !hayLaboral) {
+            seccionJA.classList.remove('d-none');
+            guardarHorario.classList.remove('d-none');
+        } else {
+            seccionJA.classList.add('d-none');
+            guardarHorario.classList.remove('d-none'); // Guardar directamente
+        }
+    });
+
+    document.getElementById('agregarBloqueClase').addEventListener('click', ()=>crearBloque('bloquesClases','clase'));
+    document.getElementById('agregarBloqueLaboral').addEventListener('click', ()=>crearBloque('bloquesLaboral','laboral'));
+    document.getElementById('agregarBloqueJA').addEventListener('click', ()=>crearBloque('bloquesJA','ja'));
+
+    document.getElementById('continuarDesdeClases').addEventListener('click', ()=>{
+        seccionClases.classList.add('d-none');
+        preguntaTrabajo.classList.remove('d-none');
+        guardarHorario.classList.add('d-none');
+    });
+
+    // Inicialización según Django
+    {% if universidad == 'si' %} btnClaseSi.click(); {% elif universidad == 'no' %} btnClaseNo.click(); {% endif %}
+    {% if trabajo == 'si' %} btnTrabajoSi.click(); {% elif trabajo == 'no' %} btnTrabajoNo.click(); {% endif %}
+});
+</script>
+{% endblock %}
+

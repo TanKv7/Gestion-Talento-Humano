@@ -71,7 +71,12 @@
                 <li class="nav-item"><a class="nav-link {% block active_inicio %}{% endblock %}" href="{% url 'home_practicante' %}">Inicio</a></li>
                 <li class="nav-item"><a class="nav-link {% block active_registro %}{% endblock %}" href="">Registrar Asistencia</a></li>
                 <li class="nav-item"><a class="nav-link {% block active_dia %}{% endblock %}" href="">Asistencias por día</a></li>
-                <li class="nav-item"><a class="nav-link {% block active_horario %}{% endblock %}" href="">Mi horario</a></li>
+                <li class="nav-item">
+                    <a class="nav-link {% block active_horario %}{% endblock %}" href="{% url 'horario_practicante' %}">
+                        Mi horario
+                    </a>
+                </li>
+                <li class="nav-item"><a class="nav-link {% block active_capacitacion %}{% endblock %}" href="">Capacitaciones</a></li>
                 <li class="nav-item dropdown">
                     <a class="nav-link dropdown-toggle" href="#" id="navbarDropdown" role="button" data-bs-toggle="dropdown">
                         <i class="fas fa-user"></i> Mi Cuenta

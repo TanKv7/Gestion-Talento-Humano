@@ -1,0 +1,99 @@
+{% extends 'core/base_admin.html' %}
+{% load static %}
+{% load my_filters %}
+
+{% block title %}Horario General{% endblock %}
+
+{% block content %}
+<div class="content-header d-flex justify-content-between align-items-center flex-wrap">
+    <h1 class="m-0 text-dark">Horario General</h1>
+    <div class="btn-group mt-2 mt-md-0">
+        <a href="{% url 'gestion_horarios' %}" class="btn btn-outline-primary btn-sm">
+            <i class="fas fa-arrow-left"></i> Volver a Gestión de horarios
+        </a>
+        <a href="{% url 'horario_general_pdf' %}" class="btn btn-outline-danger btn-sm">
+            <i class="fas fa-file-pdf"></i> Descargar PDF
+        </a>
+    </div>
+</div>
+
+<!-- Leyenda colores dinámica -->
+<div class="container mb-4">
+    <table class="table table-sm table-bordered text-center table-hover">
+        <thead class="table-light">
+            <tr>
+                <th>Área</th>
+                <th>Color</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for area in areas_list %}
+                <tr>
+                    <td class="fw-semibold py-2">{{ area.nombre }}</td>
+                    <td class="py-2">
+                        <span 
+                            class="d-inline-block"
+                            style="background-color: {{ area.color }}; width: 50px; height: 20px; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.1);">
+                        </span>
+                    </td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<section class="content">
+    <div class="container-fluid">
+        <div class="card shadow-lg border-0">
+            <div class="card-body">
+                <table class="table table-striped table-bordered table-hover text-center">
+                    <thead class="table-primary">
+                        <tr>
+                            <th>Hora / Día</th>
+                            {% for dia in dias_semana %}
+                                <th>{{ dia }}</th>
+                            {% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for hora in horas %}
+                            <tr {% if hora == "13:00 a 14:00" %} class="bg-light font-weight-bold" {% endif %}>
+                                <td>{{ hora }}</td>
+                                {% for dia in dias_semana %}
+                                    {% if hora == "13:00 a 14:00" %}
+                                        <td class="text-muted">Hora de almuerzo</td>
+                                    {% else %}
+                                        {% with dia_dict=tabla|get_item:dia %}
+                                            {% if dia_dict %}
+                                                {% with lista_nombres=dia_dict|get_item:hora %}
+                                                    <td>
+                                                        {% if lista_nombres %}
+                                                            {% for nombre in lista_nombres %}
+                                                                {% with area=areas|get_item:nombre %}
+                                                                    <span class="badge rounded-pill text-white" 
+                                                                          style="background-color: {{ area.color|default:'#6c757d' }};">
+                                                                        {{ nombre }}
+                                                                    </span>
+                                                                    {% if not forloop.last %}, {% endif %}
+                                                                {% endwith %}
+                                                            {% endfor %}
+                                                        {% else %}
+                                                            <span class="text-muted">—</span>
+                                                        {% endif %}
+                                                    </td>
+                                                {% endwith %}
+                                            {% else %}
+                                                <td><span class="text-muted">—</span></td>
+                                            {% endif %}
+                                        {% endwith %}
+                                    {% endif %}
+                                {% endfor %}
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}

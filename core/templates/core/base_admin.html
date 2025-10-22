@@ -12,6 +12,9 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" />
 
     <style>
+        body {
+            background-color: #f4f6f9 !important; /* Gris claro de AdminLTE */
+        }
         .content-header {
             padding: 20px;
         }
@@ -64,6 +67,14 @@
             font-size: 50px;
             color: #0d6efd;
             margin-bottom: 15px;
+        }
+        .main-footer {
+            text-align: center;
+            background-color: #ffffff; /* Sigue siendo blanco */
+            color: #343a40;
+            padding: 15px 0;
+            font-size: 0.95rem;
+            border-top: 1px solid #dee2e6;
         }
     </style>
 
@@ -143,7 +154,7 @@
 
                     <!-- 🔹 Gestión de Horarios -->
                     <li class="nav-item">
-                        <a href="" 
+                        <a href="{% url 'gestion_horarios' %}" 
                         class="nav-link {% if request.resolver_match.url_name == 'gestion_horarios' %}active{% endif %}">
                             <i class="nav-icon fas fa-clock"></i>
                             <p>Gestión de Horarios</p>

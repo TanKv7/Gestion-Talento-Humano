@@ -1,0 +1,542 @@
+{% extends 'core/base_practicante.html' %}
+{% load static %}
+
+{% block title %}Mi Horario{% endblock %}
+{% block active_horario %}active{% endblock %}
+
+{% block extra_css %}
+<link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.css" rel="stylesheet" />
+
+<style>
+.card { 
+    margin: 2rem auto; 
+    padding: 2rem; 
+    max-width: 1200px; 
+    border-radius: 16px; 
+    box-shadow: 0 6px 24px rgba(0,0,0,0.12); 
+    background-color: #fff;
+}
+
+/* 🎨 Badges (Leyenda) */
+.badge { 
+    font-size: 0.9rem; 
+    padding: 0.6em 1em; 
+    border-radius: 30px; 
+    font-weight: 600; 
+}
+.badge-ja { background-color: #4F8DF5; color: #fff; } /* JA virtual */
+.badge-ja-presencial { background-color: #1E3A8A; color: #fff; } /* JA presencial */
+.badge-otro { background-color: #43A047; color: #fff; } /* Laborales */
+.badge-presencial { background-color: #FB8C00; color: #fff; } /* Clase */
+
+/* 🕓 Estado del horario */
+.estado-horario {
+    text-align: center; 
+    font-weight: 600; 
+    padding: 0.8rem 1.5rem; 
+    border-radius: 12px; 
+    margin-top: 1.2rem;
+    display: inline-block;
+    font-size: 1.1rem;
+}
+.estado-pendiente { background-color: #fff3cd; color: #856404; }
+.estado-aprobado { background-color: #d4edda; color: #155724; }
+.estado-rechazado { background-color: #f8d7da; color: #721c24; }
+
+#total-horas {
+    font-size: 1.1rem; 
+    font-weight: 600; 
+    color: #1E3A8A; 
+    margin-top: 1rem;
+}
+
+/* 🗓️ FullCalendar */
+.fc {
+    border-radius: 12px;
+    overflow: hidden;
+}
+.fc-col-header-cell {
+    background: linear-gradient(135deg, #e3f2fd, #bbdefb) !important;
+    border-bottom: 2px solid #90caf9 !important;
+}
+.fc-col-header-cell-cushion {
+    display: block;
+    padding: 0.8rem;
+    color: #111827 !important;
+    font-weight: 600;
+    font-size: 1rem;
+    text-transform: capitalize;
+}
+.fc-theme-standard td, .fc-theme-standard th {
+    border-color: #e5e7eb !important;
+}
+
+/* 🎨 Eventos del calendario */
+.fc-event {
+    border-radius: 10px; 
+    font-weight: 400; /* sin negrita */
+    font-size: 0.8rem; /* texto más pequeño */
+    padding: 6px 8px;
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+    transition: all 0.2s ease-in-out;
+}
+
+.fc-event:hover {
+    transform: scale(1.03);
+    box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+}
+
+/* ✏️ Botones de acción dentro de cada bloque */
+.fc-event .acciones {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    display: flex;
+    gap: 6px;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+}
+.fc-event:hover .acciones {
+    opacity: 1;
+}
+.fc-event .acciones button {
+    border: none;
+    background: rgba(255,255,255,0.85);
+    color: #222;
+    border-radius: 6px;
+    padding: 3px 5px;
+    font-size: 0.75rem;
+    cursor: pointer;
+}
+.fc-event .acciones button:hover {
+    background: #fff;
+    transform: scale(1.2);
+}
+
+#no-horario-msg {
+    text-align: center; 
+    font-size: 1.2rem; 
+    color: #888; 
+    margin-top: 20px;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-5 px-4">
+    <div class="content-header text-center mb-3">
+        <h1 class="fw-bold text-dark"><i class="fas fa-building text-primary"></i> Mi Horario</h1>
+        <p class="lead text-secondary mb-2">
+            Aquí puedes ver tu horario actual, agregar bloques y solicitar aprobación al coordinador.
+        </p>
+
+        {% if estado_horario == 'pendiente' %}
+            <span class="estado-horario estado-pendiente">🕓 Horario pendiente de aprobación</span>
+        {% elif estado_horario == 'aprobado' %}
+            <span class="estado-horario estado-aprobado">✅ Horario aprobado</span>
+        {% elif estado_horario == 'rechazado' %}
+            <span class="estado-horario estado-rechazado">❌ Algunos bloques fueron rechazados</span>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <!-- Leyenda -->
+        <div class="d-flex gap-3 mb-4 flex-wrap justify-content-center">
+            <span class="badge badge-ja">Horas JA (Virtuales)</span>
+            <span class="badge badge-ja-presencial">🏢 Horas JA (Presenciales)</span>
+            <span class="badge badge-otro">Horas Laborales</span>
+            <span class="badge badge-presencial">Horas de Clase</span>
+        </div>
+
+        <!-- Botón agregar bloque -->
+        <div class="text-center mb-3">
+            <button class="btn btn-primary px-4" id="btn-agregar-bloque">
+                <i class="fas fa-plus-circle"></i> Agregar Bloque
+            </button>
+        </div>
+
+        {% if eventos|length > 0 %}
+            <div id="calendario"></div>
+
+            <div id="total-horas" class="text-center">
+                Total de horas JA: <span id="horasJA">{{ total_horas_ja }}</span> h
+            </div>
+
+            <div class="text-center mt-4">
+                {% if puede_enviar %}
+                    <button class="btn btn-success btn-lg px-5" id="btn-enviar-coordinador">
+                        <i class="fas fa-paper-plane"></i> Enviar al Coordinador
+                    </button>
+                {% else %}
+                    <button class="btn btn-secondary btn-lg px-5" disabled>
+                        ⏳ Necesitas mínimo 23.5 horas JA para enviar
+                    </button>
+                {% endif %}
+            </div>
+        {% else %}
+            <div id="no-horario-msg">
+                <div class="p-4 bg-light border rounded shadow-sm" style="max-width:500px; margin:auto;">
+                    <i class="fas fa-calendar-times fa-lg text-secondary mb-2"></i>
+                    <p class="mb-0 fst-italic text-secondary">Aún no has registrado un horario.</p>
+                </div>
+                <div class="text-center mt-3">
+                    <a href="{% url 'registrar_horario' %}" class="btn btn-primary btn-lg px-5" style="border-radius: 10px;">
+                        Registrar Horario
+                    </a>
+                </div>
+            </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- 🧩 Modal Crear/Editar Bloque -->
+<div class="modal fade" id="modalBloque" tabindex="-1" aria-labelledby="modalBloqueLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content rounded-4 shadow">
+      <div class="modal-header bg-primary text-white">
+        <h5 class="modal-title" id="modalBloqueLabel">Bloque de Horario</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <form id="form-bloque">
+          <input type="hidden" id="bloque_id">
+          <div class="mb-3">
+            <label class="form-label">Tipo de horario</label>
+            <select id="tipo_horario" class="form-select">
+              {% for tipo in tipos_horario %}
+              <option value="{{ tipo.id }}">{{ tipo.get_nombre_tipo_display }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Día</label>
+            <select id="dia" class="form-select">
+              <option value="LUNES">Lunes</option>
+              <option value="MARTES">Martes</option>
+              <option value="MIÉRCOLES">Miércoles</option>
+              <option value="JUEVES">Jueves</option>
+              <option value="VIERNES">Viernes</option>
+              <option value="SÁBADO">Sábado</option>
+              <option value="DOMINGO">Domingo</option>
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Hora de entrada</label>
+            <input type="time" id="entrada" class="form-control">
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Hora de salida</label>
+            <input type="time" id="salida" class="form-control">
+          </div>
+          <!-- Div para errores -->
+          <div id="error-bloque" class="text-danger mb-2" style="display:none;"></div>
+        </form>
+      </div>
+      <div class="modal-footer justify-content-between">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+        <button id="guardar-bloque" class="btn btn-primary">Guardar</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const calendarEl = document.getElementById('calendario');
+    if (!calendarEl) return;
+
+    // 🔒 Estado del horario (True/False)
+    const horarioEnviado = {{ horario_enviado|yesno:"true,false" }};
+
+    const modalBloque = new bootstrap.Modal(document.getElementById('modalBloque'));
+    const formBloque = document.getElementById('form-bloque');
+    const bloqueIdInput = document.getElementById('bloque_id');
+    const errorDiv = document.getElementById('error-bloque');
+
+    const eventos = JSON.parse('{{ eventos_json|escapejs }}');
+
+    // 🚫 Desactivar botón "Agregar bloque" si el horario fue enviado
+    const btnAgregar = document.getElementById('btn-agregar-bloque');
+    if (horarioEnviado && btnAgregar) {
+        btnAgregar.disabled = true;
+        btnAgregar.classList.add('btn-secondary');
+        btnAgregar.classList.remove('btn-primary');
+    }
+
+    // Generar fechas de lunes a domingo de la semana actual
+    function getDatesBetween(startDate, endDate) {
+        const dates = [];
+        let current = new Date(startDate);
+        const end = new Date(endDate);
+        while (current <= end) {
+            dates.push(current.toISOString().split('T')[0]);
+            current.setDate(current.getDate() + 1);
+        }
+        return dates;
+    }
+
+    const today = new Date();
+    const startOfWeek = new Date(today);
+    startOfWeek.setDate(today.getDate() - today.getDay() + 1);
+    const endOfWeek = new Date(startOfWeek);
+    endOfWeek.setDate(startOfWeek.getDate() + 6);
+    const fechasSemana = getDatesBetween(startOfWeek, endOfWeek);
+
+    fechasSemana.forEach(fecha => {
+        eventos.push({
+            title: 'Almuerzo (no disponible)',
+            start: fecha + 'T13:00:00',
+            end: fecha + 'T14:00:00',
+            display: 'background',
+            color: '#f8d7da'
+        });
+    });
+
+    const calendar = new FullCalendar.Calendar(calendarEl, {
+        initialView: 'timeGridWeek',
+        locale: 'es',
+        firstDay: 1,
+        slotMinTime: '07:00:00',
+        slotMaxTime: '23:00:00',
+        allDaySlot: false,
+        headerToolbar: false,
+        height: 'auto',
+        events: eventos,
+        eventContent: function(arg) {
+            const ev = arg.event.extendedProps;
+
+            // Si es almuerzo, no mostrar botones
+            if (arg.event.display === 'background') {
+                const container = document.createElement('div');
+                container.innerHTML = `<span style="font-weight:600; color:#721c24;">${arg.event.title}</span>`;
+                return { domNodes: [container] };
+            }
+
+            const icono = (ev.tipo === 'JA' && ev.presencial) ? '🏢 ' : '';
+            const container = document.createElement('div');
+            container.innerHTML = `
+                <div style="padding-right:38px; display:flex; align-items:center; justify-content:space-between;">
+                    <div><b>${arg.event.title}</b><br>
+                        <span style="font-weight:400;">${icono}${arg.event.startStr.slice(11,16)} - ${arg.event.endStr.slice(11,16)}</span>
+                    </div>
+                    <div class="acciones d-flex gap-1">
+                        <button class="editar btn btn-sm btn-light border" data-id="${arg.event.id}" title="Editar" ${horarioEnviado ? 'disabled' : ''}>
+                            <i class="fas fa-pen"></i>
+                        </button>
+                        <button class="eliminar btn btn-sm btn-danger border" data-id="${arg.event.id}" title="Eliminar" ${horarioEnviado ? 'disabled' : ''}>
+                            <i class="fas fa-trash"></i>
+                        </button>
+                    </div>
+                </div>
+            `;
+            return { domNodes: [container] };
+        },
+    });
+    calendar.render();
+
+    // ➕ Crear bloque
+    btnAgregar?.addEventListener('click', () => {
+        if (horarioEnviado) return; // no permitir si fue enviado
+        formBloque.reset();
+        bloqueIdInput.value = '';
+        errorDiv.style.display = 'none';
+        errorDiv.innerText = '';
+        modalBloque.show();
+    });
+
+    // ✏️ Delegación global editar/eliminar
+    document.addEventListener('click', async (e) => {
+        const editBtn = e.target.closest('.editar');
+        if (editBtn && !horarioEnviado) {
+            const id = editBtn.dataset.id;
+            try {
+                const resp = await fetch(`/editar_horario/${id}/`);
+                if (!resp.ok) throw new Error('Error de conexión');
+                const data = await resp.json();
+
+                bloqueIdInput.value = data.id;
+                document.getElementById('tipo_horario').value = data.tipo_horario;
+                document.getElementById('dia').value = data.dia;
+                document.getElementById('entrada').value = data.hora_entrada;
+                document.getElementById('salida').value = data.hora_salida;
+
+                errorDiv.style.display = 'none';
+                modalBloque.show();
+            } catch {
+                errorDiv.innerText = '❌ No se pudo cargar el bloque.';
+                errorDiv.style.display = 'block';
+            }
+        }
+
+        const deleteBtn = e.target.closest('.eliminar');
+        if (deleteBtn && !horarioEnviado) {
+            mostrarModalEliminar(deleteBtn.dataset.id);
+        }
+    });
+
+    // 💾 Guardar bloque
+    document.getElementById('guardar-bloque').addEventListener('click', async () => {
+        if (horarioEnviado) return; // no permitir guardar si fue enviado
+
+        const id = bloqueIdInput.value;
+        const data = {
+            tipo_horario_id: document.getElementById('tipo_horario').value,
+            dia: document.getElementById('dia').value,
+            hora_entrada: document.getElementById('entrada').value,
+            hora_salida: document.getElementById('salida').value
+        };
+
+        errorDiv.style.display = 'none';
+        errorDiv.innerText = '';
+
+        // Validación de horas
+        if (data.hora_entrada >= data.hora_salida) {
+            errorDiv.innerText = "❌ La hora de entrada debe ser menor a la de salida.";
+            errorDiv.style.display = 'block';
+            return;
+        }
+
+        const tipoTexto = document.getElementById('tipo_horario').selectedOptions[0].text;
+        if (tipoTexto.includes('JA')) {
+            const entrada = data.hora_entrada;
+            const salida = data.hora_salida;
+            if (entrada >= "13:00" && entrada <= "13:59") {
+                errorDiv.innerText = "❌ La hora de entrada entre 13:00 y 13:59 no está permitida.";
+                errorDiv.style.display = 'block';
+                return;
+            }
+            if (salida >= "13:01" && salida <= "14:00") {
+                errorDiv.innerText = "❌ La hora de salida entre 13:01 y 14:00 no está permitida.";
+                errorDiv.style.display = 'block';
+                return;
+            }
+        }
+
+        const url = id ? `/editar_horario/${id}/` : '/horarios/crear/';
+        const method = id ? 'PUT' : 'POST';
+
+        try {
+            const resp = await fetch(url, {
+                method,
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCookie('csrftoken')
+                },
+                body: JSON.stringify(data)
+            });
+            const result = await resp.json();
+            if (resp.ok && result.ok) {
+                modalBloque.hide();
+                location.reload();
+            } else {
+                errorDiv.innerText = result.error || '❌ Error al guardar el bloque.';
+                errorDiv.style.display = 'block';
+            }
+        } catch {
+            errorDiv.innerText = '⚠️ No se pudo procesar la solicitud.';
+            errorDiv.style.display = 'block';
+        }
+    });
+
+    // 📤 Enviar horario al coordinador
+    const btnEnviar = document.getElementById('btn-enviar-coordinador');
+    if (btnEnviar) {
+        if (horarioEnviado) {
+            btnEnviar.disabled = true;
+            btnEnviar.innerText = "Horario enviado";
+            btnEnviar.classList.remove('btn-success');
+            btnEnviar.classList.add('btn-secondary');
+        } else {
+            btnEnviar.addEventListener('click', async () => {
+                btnEnviar.disabled = true;
+                btnEnviar.innerText = 'Enviando...';
+                try {
+                    await fetch('/horario-practicante/enviar/', {
+                        method: 'POST',
+                        headers: { 'X-CSRFToken': getCookie('csrftoken') },
+                    });
+                    location.reload();
+                } catch {
+                    btnEnviar.disabled = false;
+                    btnEnviar.innerText = 'Enviar al Coordinador';
+                }
+            });
+        }
+    }
+
+    // 🍪 CSRF helper
+    function getCookie(name) {
+        let cookieValue = null;
+        if (document.cookie && document.cookie !== '') {
+            for (let cookie of document.cookie.split(';')) {
+                cookie = cookie.trim();
+                if (cookie.startsWith(name + '=')) {
+                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return cookieValue;
+    }
+
+    // 🗑️ Modal eliminar
+    function mostrarModalEliminar(id) {
+        const modalExistente = document.getElementById('modalEliminarBloque');
+        if (modalExistente) modalExistente.remove();
+
+        const modalHTML = `
+        <div class="modal fade" id="modalEliminarBloque" tabindex="-1" aria-hidden="true">
+          <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content rounded-4 shadow-lg border-0">
+              <div class="modal-header bg-danger text-white">
+                <h5 class="modal-title fw-bold">Eliminar bloque</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+              </div>
+              <div class="modal-body text-center">
+                <p class="fs-5 mb-3">¿Seguro deseas eliminar este bloque?</p>
+                <div id="error-eliminar" class="text-danger mb-2" style="display:none;"></div>
+              </div>
+              <div class="modal-footer justify-content-center">
+                <button class="btn btn-secondary px-4" data-bs-dismiss="modal">Cancelar</button>
+                <button class="btn btn-danger px-4" id="confirmarEliminar" data-id="${id}">Eliminar</button>
+              </div>
+            </div>
+          </div>
+        </div>`;
+        document.body.insertAdjacentHTML('beforeend', modalHTML);
+        const modalEliminar = new bootstrap.Modal(document.getElementById('modalEliminarBloque'));
+        modalEliminar.show();
+
+        const errorEliminar = document.getElementById('error-eliminar');
+        document.getElementById('confirmarEliminar').addEventListener('click', async (e) => {
+            errorEliminar.style.display = 'none';
+            try {
+                const resp = await fetch(`/horarios/${e.target.dataset.id}/eliminar/`, {
+                    method: 'DELETE',
+                    headers: { 'X-CSRFToken': getCookie('csrftoken') }
+                });
+                const result = await resp.json();
+                if (result.ok) {
+                    modalEliminar.hide();
+                    location.reload();
+                } else {
+                    errorEliminar.innerText = result.error || '❌ Error al eliminar.';
+                    errorEliminar.style.display = 'block';
+                }
+            } catch {
+                errorEliminar.innerText = '⚠️ No se pudo eliminar.';
+                errorEliminar.style.display = 'block';
+            }
+        });
+        document.getElementById('modalEliminarBloque').addEventListener('hidden.bs.modal', () => {
+            document.getElementById('modalEliminarBloque').remove();
+        });
+    }
+});
+</script>
+{% endblock %}

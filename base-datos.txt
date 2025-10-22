@@ -39,3 +39,21 @@ for a in Area.objects.all():
     print(f"  nombre       : {a.nombre}")
     print(f"  creado_por   : {a.creado_por.usuario.nombre} {a.creado_por.usuario.apellido} ({a.creado_por.usuario.username})")
     print("-" * 50)
+
+print("\n=== HORARIOS DE PRACTICANTES ===")
+for h in Horario.objects.all():
+    print(f"Horario ID: {h.id}")
+    print(f"  practicante.username : {h.practicante.username}")
+    print(f"  practicante.nombre   : {h.practicante.nombre}")
+    print(f"  practicante.apellido : {h.practicante.apellido}")
+    print(f"  dia                  : {h.dia}")
+    print(f"  hora_entrada         : {h.hora_entrada}")
+    print(f"  hora_salida          : {h.hora_salida}")
+    print(f"  bloque               : {h.bloque}")
+    print(f"  tipo_horario         : {h.tipo_horario.nombre_tipo}")
+    print(f"  estado               : {h.estado}")
+    if h.estado == 'RECHAZADO':
+        print(f"  motivo               : {h.motivo}")
+    print(f"  creado_en            : {h.creado_en}")
+    print(f"  actualizado_en       : {h.actualizado_en}")
+    print("-" * 50)

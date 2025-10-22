@@ -21,6 +21,24 @@ urlpatterns = [
     path('areas/editar/<int:area_id>/', views.editar_area, name='editar_area'),
     path('areas/eliminar/<int:area_id>/', views.eliminar_area, name='eliminar_area'),
 
+    # Gestión de Horarios
+    path('gestion-horarios/', views.gestion_horarios, name='gestion_horarios'),
+    path('gestion-horarios/aprobar-desaprobador/', views.aprobar_desaprobador_horario, name='aprobar_desaprobador_horario'),
+    path('horarios/<int:usuario_id>/detalle/', views.detalle_horario, name='detalle_horario'),
+    path('horario-general/', views.horario_general, name='horario_general'),
+    path('horario/pdf/', views.horario_general_pdf, name='horario_general_pdf'),
+
+     # Horario del practicante
+    path('horario-practicante/', views.horario_practicante, name='horario_practicante'),
+    path('registrar-horario/', views.registrar_horario, name='registrar_horario'),
+    path('horario-practicante/enviar/', views.enviar_horario_coordinador, name='enviar_horario_coordinador'),
+    path('horarios/crear/', views.crear_horario, name='crear_horario'),
+    path('editar_horario/<int:id>/', views.editar_horario, name='editar_horario'),
+    path('horarios/<int:id>/eliminar/', views.eliminar_horario, name='eliminar_horario'),
+
+    
+     # Configuración
     path('configuracion/', views.configuracion, name='configuracion'),
     path('configuracion-practicante/', views.configuracion_practicante, name='configuracion_practicante'),
+    
 ]
