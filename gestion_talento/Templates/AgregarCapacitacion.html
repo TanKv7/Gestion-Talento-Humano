@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Crear nueva capacitación - Junior Achievement Perú</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        /* Variables CSS para el color principal */
+        :root {
+            --primary-blue: #4069F5;
+            --dark-blue: #4069F5; /* Sidebar background */
+        }
+
+        .sidebar {
+            width: 250px;
+            background-color: var(--dark-blue);
+            flex-shrink: 0;
+        }
+        .sidebar .role {
+            padding: 0.5rem 1.5rem;
+            color: rgba(255, 255, 255, 0.7);
+            font-size: 0.9em;
+        }
+        .sidebar .list-group-item {
+            color: white;
+            background-color: transparent;
+            border: none;
+            padding: 0.75rem 1.5rem;
+            border-radius: 0;
+        }
+        .sidebar .list-group-item:hover {
+            background-color: #4069F5; /* Slightly lighter dark blue on hover */
+            color: white;
+        }
+        .sidebar .list-group-item.active {
+            background-color: #f7f7f7; /* White background for active link */
+            color: var(--dark-blue) !important; /* Deep blue text for active link */
+            font-weight: bold;
+            border-radius: 4px 0 0 4px; 
+        }
+        .sidebar .logo {
+            padding: 1.5rem 1.5rem 1rem 1.5rem;
+            font-weight: bold;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .main-content {
+            background-color: #fcfcfc;
+        }
+
+        /* Override Bootstrap primary color for button and card header */
+        .btn-primary {
+            background-color: var(--primary-blue);
+            border-color: var(--primary-blue);
+        }
+        .btn-primary:hover {
+            background-color: #4069F5; /* Slightly darker on hover */
+            border-color: #4069F5;
+        }
+
+        .card-header-custom {
+            background-color: var(--primary-blue);
+            color: white;
+            padding: 1rem 1.25rem; /* Bootstrap default card-header padding */
+            margin-bottom: -1px; /* To make it flush with border-top */
+            border-bottom: 1px solid rgba(0,0,0,.125); /* Default bootstrap border */
+            border-radius: calc(0.375rem - 1px) calc(0.375rem - 1px) 0 0; /* Default bootstrap border-radius */
+        }
+        
+        /* Custom border-top for the card to match the image */
+        .card-custom-border-top {
+            border-top: 5px solid var(--primary-blue) !important;
+        }
+
+        .form-label {
+            font-weight: 500; /* Slightly bolder labels */
+        }
+    </style>
+</head>
+<body>
+
+    <div class="d-flex vh-100">
+        <aside class="sidebar text-white">
+            <div class="logo d-flex align-items-center">
+                <svg width="24" height="24" viewBox="0 0 100 100" fill="white" xmlns="http://www.w3.org/2000/svg" class="me-2 opacity-75">
+                    <polygon points="50,10 90,50 50,90 10,50" opacity="0.6"/>
+                    <polygon points="50,20 80,50 50,80 20,50" />
+                </svg>
+                <span>Junior Achievement Perú</span>
+            </div>
+            
+            <p class="role">Administrador</p>
+
+            <nav class="sidebar-nav">
+                <ul class="list-group list-group-flush">
+                    <a href="#" class="list-group-item">Panel de Inicio</a>
+                    <a href="#" class="list-group-item">Registro de Usuario</a>
+                    <a href="#" class="list-group-item">Ver Usuarios</a>
+                    <a href="#" class="list-group-item">Asistencias por día</a>
+                    <a href="#" class="list-group-item">Horarios por pasante</a>
+                    <a href="#" class="list-group-item active">Gestionar capacitaciones</a>
+                </ul>
+            </nav>
+        </aside>
+
+        <main class="main-content flex-grow-1 p-4 p-md-5">
+            <h1 class="mb-4">Crear nueva capacitación</h1>
+
+            <div class="card border-0 shadow-sm card-custom-border-top">
+                <div class="card-header-custom">
+                    <h2 class="h5 mb-0">Formulario de Capacitaciones</h2>
+                </div>
+
+                <div class="card-body">
+                    <form>
+                        <div class="mb-3">
+                            <label for="titulo" class="form-label">Título</label>
+                            <input type="text" class="form-control" id="titulo">
+                        </div>
+                        <div class="mb-3">
+                            <label for="ponente" class="form-label">Ponente</label>
+                            <input type="text" class="form-control" id="ponente">
+                        </div>
+                        <div class="mb-3">
+                            <label for="modalidad" class="form-label">Modalidad</label>
+                            <input type="text" class="form-control" id="modalidad">
+                        </div>
+                        <div class="mb-3">
+                            <label for="fecha" class="form-label">Fecha</label>
+                            <input type="date" class="form-control" id="fecha">
+                        </div>
+                        <div class="mb-3">
+                            <label for="hora" class="form-label">Hora</label>
+                            <input type="time" class="form-control" id="hora">
+                        </div>
+                        <div class="mb-3">
+                            <label for="lugar" class="form-label">Lugar</label>
+                            <input type="text" class="form-control" id="lugar">
+                        </div>
+                        <div class="mb-3">
+                            <label for="descripcion" class="form-label">Descripción</label>
+                            <textarea class="form-control" id="descripcion" rows="3"></textarea>
+                        </div>
+                        <div class="mb-4">
+                            <label for="publico" class="form-label">Público</label>
+                            <input type="text" class="form-control" id="publico">
+                        </div>
+                        
+                        <div class="text-end">
+                            <button type="submit" class="btn btn-primary">Registrar</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
