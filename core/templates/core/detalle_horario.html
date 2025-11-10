@@ -6,132 +6,173 @@
 {% block extra_css %}
 <link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.css" rel="stylesheet" />
 <style>
-/* 1. Tarjeta Principal más compacta y centrada */
-.card { 
-    margin: 1.5rem auto; /* Un poco menos de margen */
-    padding: 1.5rem; /* Un poco menos de padding */
-    max-width: 1000px; /* Reducimos el ancho máximo */
-    border-radius: 12px; 
-    box-shadow: 0 4px 16px rgba(0,0,0,0.08); /* Sombra más sutil */
-    background-color: #fff;
+/* --- VARIABLES --- */
+:root {
+    --primary-color: #0A74DA; /* Azul corporativo, más sobrio */
+    --primary-dark: #1E3A8A; /* Azul oscuro para texto y detalles */
+    --background-light: #F9FAFB; /* Fondo general muy claro */
+    --card-bg: #FFFFFF;
+    --success-bg: #D1FAE5; /* Fondo verde muy claro */
+    --success-text: #047857; /* Texto verde oscuro */
+    --border-color: #E5E7EB; /* Borde suave */
+    --hover-bg: #F3F4F6; /* Gris muy claro para hover/total */
 }
 
-/* 2. Estilos de Título y Botón de Regreso */
-.d-flex.justify-content-between.align-items-center.mb-4 {
-    max-width: 1000px;
-    margin: 0 auto 1.5rem auto; /* Centrar el encabezado con la tarjeta */
-}
-h2 { font-weight: 700; color: #1E3A8A; font-size: 1.5rem; }
-.estado-horario { font-weight: 600; padding: 0.3rem 0.8rem; border-radius: 8px; margin-left: 0.75rem; display: inline-block; font-size: 0.9rem; }
-.btn-secondary { background-color: #6c757d; border-color: #6c757d; font-size: 0.9rem;}
-
-/* 3. Leyenda de colores más compacta */
-.badge { 
-    font-size: 0.85rem; 
-    padding: 0.4em 0.8em; 
-    border-radius: 20px; 
-    font-weight: 600; 
-}
-.badge-ja { background-color: #4F8DF5; color: #fff; }
-.badge-ja-presencial { background-color: #1E3A8A; color: #fff; }
-.badge-otro { background-color: #43A047; color: #fff; }
-.badge-presencial { background-color: #FB8C00; color: #fff; }
-
-/* 4. Total de horas */
-#total-horas {
-    font-size: 1.0rem; 
-    font-weight: 600; 
-    color: #1E3A8A; 
-    margin-top: 1.5rem;
-}
-
-/* 5. FullCalendar: Compactación y Diseño */
-.fc {
-    border-radius: 8px; /* Borde más sutil */
-    overflow: hidden;
+body {
+    background-color: var(--background-light);
     font-family: 'Inter', sans-serif;
+    color: #374151; /* Texto base gris oscuro */
 }
+
+/* ======= CARD ======= */
+.card {
+    margin: 2.5rem auto;
+    padding: 2.5rem;
+    max-width: 1200px;
+    border-radius: 16px;
+    background: var(--card-bg);
+    /* Sombra más elegante y sutil */
+    box-shadow: 0 4px 12px rgba(0,0,0,0.05), 0 0 0 1px var(--border-color);
+    border: none;
+}
+
+/* ===== HEADER & BUTTONS ===== */
+h2 {
+    font-weight: 800;
+    color: var(--primary-dark);
+    font-size: 2rem;
+    display: flex;
+    align-items: center;
+}
+.estado-horario {
+    font-weight: 700;
+    font-size: 0.9rem;
+    padding: 0.3rem 0.8rem;
+    border-radius: 9999px;
+    background: var(--success-bg);
+    color: var(--success-text);
+    margin-left: 1rem;
+    border: 1px solid var(--success-text);
+}
+.btn-secondary {
+    font-size: 0.95rem;
+    font-weight: 600;
+    border-radius: 8px;
+    padding: 0.5rem 1.2rem;
+    background-color: var(--hover-bg);
+    border-color: var(--border-color);
+    color: #4B5563;
+    transition: all 0.2s;
+}
+.btn-secondary:hover {
+    background-color: #E5E7EB;
+    border-color: #D1D5DB;
+    color: #1F2937;
+}
+
+/* ===== CALENDAR (FullCalendar) ===== */
+.fc {
+    font-family: 'Inter', sans-serif;
+    border-radius: 12px; /* Redondeado más suave */
+    border: 1px solid var(--border-color);
+}
+/* Encabezado de la tabla (Días) */
 .fc-col-header-cell {
-    background: #e3f2fd !important; /* Degradado más plano */
-    border-bottom: 1px solid #90caf9 !important; /* Borde más fino */
+    background: #EBF1F7 !important; /* Fondo del encabezado suave */
+    color: var(--primary-dark);
+    font-weight: 700;
+    font-size: 1rem;
+    border-top: none !important;
 }
-.fc-col-header-cell-cushion {
-    padding: 0.5rem; /* Menos padding en el encabezado */
-    font-size: 0.9rem; /* Fuente más pequeña */
-}
+/* Numeros de la hora */
 .fc-timegrid-slot-label {
-    /* Ajuste para que las etiquetas de tiempo sean más pequeñas */
+    color: #9CA3AF;
+    font-weight: 500;
     font-size: 0.85rem;
 }
-.fc-theme-standard td, .fc-theme-standard th {
-    border-color: #e5e7eb !important;
-}
-.fc-event {
-    border-radius: 6px; /* Borde más pequeño */
-    font-weight: 500; 
-    font-size: 0.85rem; /* Fuente más pequeña en el evento */
-    padding: 4px 8px; /* Menos padding en el evento */
-    transition: none; /* Quitamos la transición de hover para mayor simplicidad */
-}
-/* Evitar el hover transform para mantener el layout estático */
-.fc-event:hover {
-    transform: none;
-    box-shadow: none;
-}
-
-#calendario {
-    min-height: 500px; 
-    height: auto !important; 
-    display: flex;
-    flex-direction: column;
-}
-
-/* Quitar padding/margen extra de la cuadrícula de horas */
-.fc-timegrid-body,
-.fc-timegrid-body > * {
-    padding: 0 !important;
-    margin: 0 !important;
-}
-
-/* Ajustar altura de eventos y slots */
+/* Las lineas divisorias (grids) */
 .fc-timegrid-slot {
-    height: 2rem !important; /* puedes ajustar según tu gusto */
+    border-color: #F3F4F6 !important; /* Lineas muy sutiles */
 }
 
-.fc-timegrid-slots {
-    flex: 1 1 auto;
+/* Estilos para los eventos (Los bloques de horario) */
+.fc-event {
+    border-radius: 6px;
+    font-weight: 600;
+    padding: 0; /* Quitamos el padding global para controlar el interno */
+    text-align: left;
+    line-height: 1.2;
+    /* Estilo moderno: borde izquierdo fuerte y fondo muy claro */
+    border-left: 4px solid var(--primary-color) !important;
+    background-color: #E5F0FA !important; /* Fondo azul pastel para el evento */
+    color: var(--primary-dark) !important;
+    border: none !important;
+    opacity: 0.95;
+}
+/* El contenido interno del evento que es crucial para la apariencia */
+.fc-event-main-frame {
+    padding: 5px 8px;
 }
 
+/* Contenedor de Total de Horas */
+#total-horas {
+    font-size: 1.25rem;
+    font-weight: 800;
+    margin-top: 2rem;
+    color: var(--primary-dark);
+    background: var(--hover-bg); /* Fondo gris claro */
+    border-radius: 10px;
+    padding: 1rem;
+    border-left: 5px solid var(--primary-color);
+}
+
+#total-horas strong {
+    color: var(--primary-color);
+}
+
+/* Empty state */
+.empty-state {
+    text-align: center;
+    padding: 4rem 1rem;
+    color: #6B7280;
+    font-size: 1.15rem;
+    background: #F9FAFB;
+    border-radius: 12px;
+    border: 1px dashed var(--border-color);
+}
+.empty-state i {
+    font-size: 3.5rem;
+    color: #9CA3AF;
+    margin-bottom: 1rem;
+}
 </style>
 {% endblock %}
 
 {% block content %}
 <div class="container-fluid mt-4 px-4">
 
-    <!-- Header -->
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h2>
             Horario de {{ usuario.nombre }} {{ usuario.apellido }}
             {% if horario_enviado %}
-                <span class="estado-horario estado-aprobado">✅ Horario enviado</span>
+                <span class="estado-horario">✅ Enviado</span>
             {% endif %}
         </h2>
         <a href="{% url 'gestion_horarios' %}" class="btn btn-secondary">
-            <i class="fas fa-arrow-left"></i> Regresar
+            <i class="fas fa-arrow-left"></i> Volver
         </a>
     </div>
 
     <div class="card">
-
         {% if eventos|length > 0 %}
-            <div id="calendario" style="min-height:500px;"></div>
-            <div id="total-horas" class="text-center mt-3">
-                Total de horas JA: <strong>{{ total_horas_ja }}</strong> h
+            <div id="calendario" style="min-height:520px;"></div>
+            <div id="total-horas" class="text-center">
+                Total Horas JA: <strong>{{ total_horas_ja }}</strong> h
             </div>
         {% else %}
             <div class="empty-state">
-                <i class="fas fa-calendar-times"></i>
-                <p>Este practicante aún no tiene horarios registrados.</p>
+                <i class="fas fa-calendar-minus"></i>
+                <p>No hay horarios registrados para este practicante.</p>
             </div>
         {% endif %}
     </div>
@@ -142,40 +183,36 @@ h2 { font-weight: 700; color: #1E3A8A; font-size: 1.5rem; }
 <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
-    const calendarEl = document.getElementById('calendario');
-    if (!calendarEl) return;
-
     const eventos = JSON.parse('{{ eventos_json|escapejs }}') || [];
-
-    const calendar = new FullCalendar.Calendar(calendarEl, {
+    const calendar = new FullCalendar.Calendar(document.getElementById('calendario'), {
         initialView: 'timeGridWeek',
         locale: 'es',
-        firstDay: 1,
+        firstDay: 1, // Lunes como primer día de la semana
         slotMinTime: '07:00:00',
         slotMaxTime: '23:00:00',
         allDaySlot: false,
         headerToolbar: false,
-        height: 'auto',          // altura total automática
-        contentHeight: 'auto',   // contenido ajustado a eventos
+        height: 'auto',
         events: eventos,
-        eventContent: function(arg) {
+        eventContent(arg) {
             const ev = arg.event.extendedProps || {};
-            let icono = '';
-            if (ev.tipo === 'JA' && ev.presencial) icono = '🏢 ';
-            else if (ev.tipo === 'JA') icono = '💻 ';
-            else if (ev.tipo === 'Clase') icono = '📚 ';
-
-            const container = document.createElement('div');
-            container.style.fontSize = '0.9rem';
-            container.innerHTML = `<b>${arg.event.title}</b><br><span>${icono}${arg.event.startStr.slice(11,16)} - ${arg.event.endStr.slice(11,16)}</span>`;
-            return { domNodes: [container] };
+            // Selecciona un ícono según el tipo de evento
+            const icon = ev.tipo === 'JA' ? (ev.presencial ? '🏢' : '💻') : (ev.tipo === 'CLASE' ? '📚' : '🗂️');
+            const div = document.createElement('div');
+            
+            // Estructura de contenido mejorada: Título en negrita y hora debajo.
+            div.innerHTML = `
+                <span style="display: block; font-weight: 700; font-size: 0.9em; line-height: 1.2;">
+                    ${icon} ${arg.event.title}
+                </span>
+                <span style="display: block; font-weight: 500; font-size: 0.8em; opacity: 0.9;">
+                    ${arg.event.startStr.slice(11,16)} - ${arg.event.endStr.slice(11,16)}
+                </span>
+            `;
+            return { domNodes: [div] };
         },
     });
-    calendar.render();
-
-
     calendar.render();
 });
 </script>
 {% endblock %}
-

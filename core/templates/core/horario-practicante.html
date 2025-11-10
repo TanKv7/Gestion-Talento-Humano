@@ -132,13 +132,25 @@
             Aquí puedes ver tu horario actual, agregar bloques y solicitar aprobación al coordinador.
         </p>
 
-        {% if estado_horario == 'pendiente' %}
-            <span class="estado-horario estado-pendiente">🕓 Horario pendiente de aprobación</span>
-        {% elif estado_horario == 'aprobado' %}
+        {% if estado_horario == 'aprobado' %}
             <span class="estado-horario estado-aprobado">✅ Horario aprobado</span>
+        {% elif estado_horario == 'enviado' %}
+            <span class="estado-horario estado-enviado">📤 Horario enviado, esperando revisión</span>
         {% elif estado_horario == 'rechazado' %}
-            <span class="estado-horario estado-rechazado">❌ Algunos bloques fueron rechazados</span>
+            <span class="estado-horario estado-rechazado">❌ Horario rechazado, corrige los bloques</span>
+        {% elif estado_horario == 'pendiente' %}
+            <span class="estado-horario estado-pendiente">🕓 Horario pendiente de envío</span>
         {% endif %}
+
+        {% if hay_rechazados and motivos_rechazo %}
+            <div class="alert alert-danger mt-3" role="alert">
+                <strong>Motivo de rechazo:</strong>
+                    {% for motivo in motivos_rechazo %}
+                        {{ motivo }}
+                    {% endfor %}
+            </div>
+        {% endif %}
+
     </div>
 
     <div class="card">
@@ -150,6 +162,7 @@
             <span class="badge badge-presencial">Horas de Clase</span>
         </div>
 
+        {% if eventos|length > 0 %}
         <!-- Botón agregar bloque -->
         <div class="text-center mb-3">
             <button class="btn btn-primary px-4" id="btn-agregar-bloque">
@@ -157,7 +170,6 @@
             </button>
         </div>
 
-        {% if eventos|length > 0 %}
             <div id="calendario"></div>
 
             <div id="total-horas" class="text-center">
@@ -165,16 +177,46 @@
             </div>
 
             <div class="text-center mt-4">
-                {% if puede_enviar %}
-                    <button class="btn btn-success btn-lg px-5" id="btn-enviar-coordinador">
+                {% if estado_horario == 'aprobado' %}
+                    <button class="btn btn-success btn-lg px-5" disabled>
+                        <i class="fas fa-check-circle"></i> Horario aprobado
+                    </button>
+
+                {% elif estado_horario == 'enviado' %}
+                    <button class="btn btn-secondary btn-lg px-5" disabled>
+                        <i class="fas fa-clock"></i> Enviado al Coordinador (en revisión)
+                    </button>
+
+                {% elif estado_horario == 'rechazado' %}
+                    {% if puede_enviar %}
+                        <form method="POST" action="{% url 'enviar_horario_coordinador' %}">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-success btn-lg px-5">
+                                <i class="fas fa-paper-plane"></i> Reenviar al Coordinador
+                            </button>
+                        </form>
+                    {% else %}
+                        <button class="btn btn-danger btn-lg px-5" disabled>
+                            <i class="fas fa-times-circle"></i> Horario rechazado — corrige los bloques
+                        </button>
+                    {% endif %}
+
+                {% elif total_horas_ja < 23.5 %}
+                    <button class="btn btn-success btn-lg px-5" disabled>
                         <i class="fas fa-paper-plane"></i> Enviar al Coordinador
                     </button>
+                    <p class="text-muted mt-2">⏳ Necesitas mínimo 23.5 horas JA para enviar</p>
+
                 {% else %}
-                    <button class="btn btn-secondary btn-lg px-5" disabled>
-                        ⏳ Necesitas mínimo 23.5 horas JA para enviar
-                    </button>
+                    <form method="POST" action="{% url 'enviar_horario_coordinador' %}">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-success btn-lg px-5">
+                            <i class="fas fa-paper-plane"></i> Enviar al Coordinador
+                        </button>
+                    </form>
                 {% endif %}
             </div>
+
         {% else %}
             <div id="no-horario-msg">
                 <div class="p-4 bg-light border rounded shadow-sm" style="max-width:500px; margin:auto;">
@@ -251,7 +293,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!calendarEl) return;
 
     // 🔒 Estado del horario (True/False)
-    const horarioEnviado = {{ horario_enviado|yesno:"true,false" }};
+    const editable = {{ editable|yesno:"true,false" }};
 
     const modalBloque = new bootstrap.Modal(document.getElementById('modalBloque'));
     const formBloque = document.getElementById('form-bloque');
@@ -262,7 +304,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // 🚫 Desactivar botón "Agregar bloque" si el horario fue enviado
     const btnAgregar = document.getElementById('btn-agregar-bloque');
-    if (horarioEnviado && btnAgregar) {
+    if (!editable && btnAgregar) {
         btnAgregar.disabled = true;
         btnAgregar.classList.add('btn-secondary');
         btnAgregar.classList.remove('btn-primary');
@@ -325,10 +367,10 @@ document.addEventListener('DOMContentLoaded', function () {
                         <span style="font-weight:400;">${icono}${arg.event.startStr.slice(11,16)} - ${arg.event.endStr.slice(11,16)}</span>
                     </div>
                     <div class="acciones d-flex gap-1">
-                        <button class="editar btn btn-sm btn-light border" data-id="${arg.event.id}" title="Editar" ${horarioEnviado ? 'disabled' : ''}>
+                        <button class="editar btn btn-sm btn-light border" data-id="${arg.event.id}" title="Editar" ${!editable ? 'disabled' : ''}>
                             <i class="fas fa-pen"></i>
                         </button>
-                        <button class="eliminar btn btn-sm btn-danger border" data-id="${arg.event.id}" title="Eliminar" ${horarioEnviado ? 'disabled' : ''}>
+                        <button class="eliminar btn btn-sm btn-danger border" data-id="${arg.event.id}" title="Eliminar" ${!editable ? 'disabled' : ''}>
                             <i class="fas fa-trash"></i>
                         </button>
                     </div>
@@ -341,7 +383,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // ➕ Crear bloque
     btnAgregar?.addEventListener('click', () => {
-        if (horarioEnviado) return; // no permitir si fue enviado
+        if (!editable) return; // no permitir si fue enviado
         formBloque.reset();
         bloqueIdInput.value = '';
         errorDiv.style.display = 'none';
@@ -352,7 +394,7 @@ document.addEventListener('DOMContentLoaded', function () {
     // ✏️ Delegación global editar/eliminar
     document.addEventListener('click', async (e) => {
         const editBtn = e.target.closest('.editar');
-        if (editBtn && !horarioEnviado) {
+        if (editBtn && editable) {
             const id = editBtn.dataset.id;
             try {
                 const resp = await fetch(`/editar_horario/${id}/`);
@@ -374,14 +416,14 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         const deleteBtn = e.target.closest('.eliminar');
-        if (deleteBtn && !horarioEnviado) {
+        if (deleteBtn && editable) {
             mostrarModalEliminar(deleteBtn.dataset.id);
         }
     });
 
     // 💾 Guardar bloque
     document.getElementById('guardar-bloque').addEventListener('click', async () => {
-        if (horarioEnviado) return; // no permitir guardar si fue enviado
+        if (!editable) return; // no permitir guardar si fue enviado
 
         const id = bloqueIdInput.value;
         const data = {
@@ -442,32 +484,6 @@ document.addEventListener('DOMContentLoaded', function () {
             errorDiv.style.display = 'block';
         }
     });
-
-    // 📤 Enviar horario al coordinador
-    const btnEnviar = document.getElementById('btn-enviar-coordinador');
-    if (btnEnviar) {
-        if (horarioEnviado) {
-            btnEnviar.disabled = true;
-            btnEnviar.innerText = "Horario enviado";
-            btnEnviar.classList.remove('btn-success');
-            btnEnviar.classList.add('btn-secondary');
-        } else {
-            btnEnviar.addEventListener('click', async () => {
-                btnEnviar.disabled = true;
-                btnEnviar.innerText = 'Enviando...';
-                try {
-                    await fetch('/horario-practicante/enviar/', {
-                        method: 'POST',
-                        headers: { 'X-CSRFToken': getCookie('csrftoken') },
-                    });
-                    location.reload();
-                } catch {
-                    btnEnviar.disabled = false;
-                    btnEnviar.innerText = 'Enviar al Coordinador';
-                }
-            });
-        }
-    }
 
     // 🍪 CSRF helper
     function getCookie(name) {

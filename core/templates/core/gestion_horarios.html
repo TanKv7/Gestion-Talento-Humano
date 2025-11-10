@@ -27,7 +27,7 @@
         <!-- 🔹 Horarios Pendientes -->
         <div class="section-container">
             <div class="section-title">Horarios Pendientes</div>
-            {% if horarios_pendientes_por_usuario %}
+            {% if horarios_pendientes_por_practicante %}
                 <div class="table-responsive">
                     <table class="table table-bordered table-hover">
                         <thead>
@@ -38,27 +38,27 @@
                             </tr>
                         </thead>
                         <tbody>
-                            {% for usuario, horarios in horarios_pendientes_por_usuario.items %}
+                            {% for practicante, horarios in horarios_pendientes_por_practicante.items %}
                             <tr>
-                                <td>{{ usuario.username }}</td>
-                                <td>{{ usuario.nombre }} {{ usuario.apellido }}</td>
+                                <td>{{ practicante.usuario.username }}</td>
+                                <td>{{ practicante.usuario.nombre }} {{ practicante.usuario.apellido }}</td>
                                 <td>
-                                    <a href="{% url 'detalle_horario' usuario.id %}" class="btn btn-info btn-sm">Ver horario</a>
+                                    <a href="{% url 'detalle_horario' practicante.usuario.id %}" class="btn btn-info btn-sm">Ver horario</a>
                                     <form method="post" action="{% url 'aprobar_desaprobador_horario' %}" style="display:inline-block;">
                                         {% csrf_token %}
-                                        <input type="hidden" name="usuario" value="{{ usuario.id }}">
+                                        <input type="hidden" name="usuario" value="{{ practicante.usuario.id }}">
                                         <input type="hidden" name="nuevo_estado" value="aprobado">
                                         <input type="hidden" name="modo_masivo" value="1">
                                         <button type="submit" class="btn btn-success btn-sm">Aprobar</button>
                                     </form>
-                                    <button class="btn btn-danger btn-sm" data-toggle="modal" data-target="#desaprobarPendiente{{ usuario.id }}">Desaprobar</button>
+                                    <button class="btn btn-danger btn-sm" data-toggle="modal" data-target="#desaprobarPendiente{{ practicante.usuario.id }}">Desaprobar</button>
 
                                     <!-- Modal Desaprobar -->
-                                    <div class="modal fade" id="desaprobarPendiente{{ usuario.id }}" tabindex="-1" role="dialog">
+                                    <div class="modal fade" id="desaprobarPendiente{{ practicante.usuario.id }}" tabindex="-1" role="dialog">
                                         <div class="modal-dialog" role="document">
                                             <form method="post" action="{% url 'aprobar_desaprobador_horario' %}">
                                                 {% csrf_token %}
-                                                <input type="hidden" name="usuario" value="{{ usuario.id }}">
+                                                <input type="hidden" name="usuario" value="{{ practicante.usuario.id }}">
                                                 <input type="hidden" name="nuevo_estado" value="desaprobado">
                                                 <input type="hidden" name="modo_masivo" value="1">
                                                 <div class="modal-content">
@@ -94,7 +94,7 @@
         <!-- 🔹 Horarios Aprobados -->
         <div class="section-container">
             <div class="section-title">Horarios Aprobados</div>
-            {% if horarios_aprobados_por_usuario %}
+            {% if horarios_aprobados_por_practicante %}
                 <div class="table-responsive">
                     <table class="table table-bordered table-hover table-success">
                         <thead>
@@ -105,21 +105,21 @@
                             </tr>
                         </thead>
                         <tbody>
-                            {% for usuario, horarios in horarios_aprobados_por_usuario.items %}
+                            {% for practicante, horarios in horarios_aprobados_por_practicante.items %}
                             <tr>
-                                <td>{{ usuario.username }}</td>
-                                <td>{{ usuario.nombre }} {{ usuario.apellido }}</td>
+                                <td>{{ practicante.usuario.username }}</td>
+                                <td>{{ practicante.usuario.nombre }} {{ practicante.usuario.apellido }}</td>
                                 <td>
-                                    <a href="{% url 'detalle_horario' usuario.id %}" class="btn btn-info btn-sm">Ver horario</a>
-                                    <button class="btn btn-danger btn-sm" data-toggle="modal" data-target="#desaprobarAprobado{{ usuario.id }}">Desaprobar</button>
+                                    <a href="{% url 'detalle_horario' practicante.usuario.id %}" class="btn btn-info btn-sm">Ver horario</a>
+                                    <button class="btn btn-danger btn-sm" data-toggle="modal" data-target="#desaprobarAprobado{{ practicante.usuario.id }}">Desaprobar</button>
 
                                     <!-- Modal Desaprobar Aprobado -->
-                                    <div class="modal fade" id="desaprobarAprobado{{ usuario.id }}" tabindex="-1" role="dialog">
+                                    <div class="modal fade" id="desaprobarAprobado{{ practicante.usuario.id }}" tabindex="-1" role="dialog">
                                         <div class="modal-dialog" role="document">
                                             <form method="post" action="{% url 'aprobar_desaprobador_horario' %}">
                                                 {% csrf_token %}
-                                                <input type="hidden" name="usuario" value="{{ usuario.id }}">
-                                                <input type="hidden" name="nuevo_estado" value="desaprobado">
+                                                <input type="hidden" name="usuario" value="{{ practicante.usuario.id }}">
+                                                <input type="hidden" name="nuevo_estado" value="rechazado">
                                                 <input type="hidden" name="modo_masivo" value="1">
                                                 <div class="modal-content">
                                                     <div class="modal-header">
@@ -154,7 +154,7 @@
         <!-- 🔹 Horarios Desaprobados -->
         <div class="section-container">
             <div class="section-title">Horarios Desaprobados</div>
-            {% if horarios_desaprobados_por_usuario %}
+            {% if horarios_desaprobados_por_practicante %}
                 <div class="table-responsive">
                     <table class="table table-bordered table-hover table-danger">
                         <thead>
@@ -165,15 +165,15 @@
                             </tr>
                         </thead>
                         <tbody>
-                            {% for usuario, horarios in horarios_desaprobados_por_usuario.items %}
+                            {% for practicante, horarios in horarios_desaprobados_por_practicante.items %}
                             <tr>
-                                <td>{{ usuario.username }}</td>
-                                <td>{{ usuario.nombre }} {{ usuario.apellido }}</td>
+                                <td>{{ practicante.usuario.username }}</td>
+                                <td>{{ practicante.usuario.nombre }} {{ practicante.usuario.apellido }}</td>
                                 <td>
-                                    <a href="{% url 'detalle_horario' usuario.id %}" class="btn btn-info btn-sm">Ver horario</a>
+                                    <a href="{% url 'detalle_horario' practicante.usuario.id %}" class="btn btn-info btn-sm">Ver horario</a>
                                     <form method="post" action="{% url 'aprobar_desaprobador_horario' %}" style="display:inline-block;">
                                         {% csrf_token %}
-                                        <input type="hidden" name="usuario" value="{{ usuario.id }}">
+                                        <input type="hidden" name="usuario" value="{{ practicante.usuario.id }}">
                                         <input type="hidden" name="nuevo_estado" value="aprobado">
                                         <input type="hidden" name="modo_masivo" value="1">
                                         <button type="submit" class="btn btn-success btn-sm">Aprobar</button>
@@ -192,7 +192,7 @@
         <!-- 🔹 Practicantes sin horario -->
         <div class="section-container">
             <div class="section-title">Practicantes sin horario</div>
-            {% if usuarios_sin_horario %}
+            {% if practicantes_sin_horario %}
                 <table class="table table-bordered table-hover table-secondary">
                     <thead>
                         <tr>
@@ -202,11 +202,11 @@
                         </tr>
                     </thead>
                     <tbody>
-                        {% for usuario in usuarios_sin_horario %}
+                        {% for practicante in practicantes_sin_horario %}
                         <tr>
-                            <td>{{ usuario.username }}</td>
-                            <td>{{ usuario.nombre }} {{ usuario.apellido }}</td>
-                            <td>{{ usuario.correo }}</td>
+                            <td>{{ practicante.usuario.username }}</td>
+                            <td>{{ practicante.usuario.nombre }} {{ practicante.usuario.apellido }}</td>
+                            <td>{{ practicante.usuario.correo }}</td>
                         </tr>
                         {% endfor %}
                     </tbody>

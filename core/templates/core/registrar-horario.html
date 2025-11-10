@@ -140,7 +140,7 @@
                 </div>
                 <button type="button" class="btn btn-success btn-sm" id="agregarBloqueLaboral">Agregar Bloque</button>
             </div>
-
+            
             <!-- Sección JA -->
             <div id="seccionJA" class="d-none mb-4">
                 <h5>Registrar horas JA</h5>
@@ -156,11 +156,16 @@
                                 <input type="time" class="form-control form-control-sm" name="ja_entrada_{{ forloop.counter }}" value="{{ bloque.entrada }}" required>
                                 <input type="time" class="form-control form-control-sm" name="ja_salida_{{ forloop.counter }}" value="{{ bloque.salida }}" required>
                             </div>
-                            <button type="button" class="btn-remove" onclick="this.parentElement.remove();">&times;</button>
+                            <button type="button" class="btn-remove" onclick="this.parentElement.remove(); actualizarConteoJA();">&times;</button>
                         </div>
                     {% endfor %}
                 </div>
                 <button type="button" class="btn btn-success btn-sm" id="agregarBloqueJA">Agregar Bloque</button>
+
+                <!-- Contador de horas JA -->
+                <div class="mt-3 text-center">
+                    <span class="badge bg-info text-dark fs-6" id="contadorJA">Total horas JA: 0h 0min</span>
+                </div>
             </div>
 
             <!-- Botón Guardar -->
@@ -179,22 +184,21 @@ document.addEventListener('DOMContentLoaded', function () {
     const btnClaseNo = document.getElementById('btnClaseNo');
     const btnTrabajoSi = document.getElementById('btnTrabajoSi');
     const btnTrabajoNo = document.getElementById('btnTrabajoNo');
+    const guardarHorario = document.getElementById('guardarHorario');
 
     const seccionClases = document.getElementById('seccionClases');
     const seccionLaboral = document.getElementById('seccionLaboral');
     const seccionJA = document.getElementById('seccionJA');
-    const guardarHorario = document.getElementById('guardarHorario');
-
     const preguntaUniversidad = document.getElementById('preguntaUniversidad');
     const preguntaTrabajo = document.getElementById('preguntaTrabajo');
-
     const form = document.getElementById('formRegistroHorario');
     const mensajeValidacion = document.getElementById('mensajeValidacion');
 
+    // ==================== FUNCIONES AUXILIARES ====================
     function mostrarMensaje(msg) {
         mensajeValidacion.innerText = msg;
         mensajeValidacion.style.display = 'block';
-        setTimeout(()=>{mensajeValidacion.style.display='none';},5000);
+        setTimeout(() => { mensajeValidacion.style.display = 'none'; }, 5000);
     }
 
     function crearBloque(contenedorId, tipo) {
@@ -216,11 +220,16 @@ document.addEventListener('DOMContentLoaded', function () {
                 <input type="time" class="form-control form-control-sm" name="${tipo}_entrada_${index}" required>
                 <input type="time" class="form-control form-control-sm" name="${tipo}_salida_${index}" required>
             </div>
-            <button type="button" class="btn-remove" onclick="this.parentElement.remove();">&times;</button>
+            <p class="text-muted small mt-1">
+                Las horas deben ingresarse en formato 24h (por ejemplo, 13:00 = 1:00 PM)
+            </p>
+            <button type="button" class="btn-remove" onclick="this.parentElement.remove(); actualizarConteoJA();">&times;</button>
         `;
         contenedor.appendChild(div);
+        actualizarConteoJA();
     }
 
+    // ==================== VALIDACIONES ====================
     function validarBloquesJA() {
         const bloques = document.querySelectorAll('#bloquesJA .block-card');
         for (let bloque of bloques) {
@@ -230,90 +239,182 @@ document.addEventListener('DOMContentLoaded', function () {
 
             const [hE, mE] = entrada.split(":").map(Number);
             const [hS, mS] = salida.split(":").map(Number);
-
-            const inicio = hE*60 + mE;
-            const fin = hS*60 + mS;
+            const inicio = hE * 60 + mE;
+            const fin = hS * 60 + mS;
 
             if (inicio >= fin) {
                 mostrarMensaje("Hora de entrada debe ser menor a hora de salida.");
                 return false;
             }
-
-            if ((inicio >= 13*60 && inicio <= 13*60+59) || (fin >= 13*60+1 && fin <= 14*60)) {
-                mostrarMensaje("Bloques JA no pueden iniciar entre 13:00-13:59 ni finalizar entre 13:01-14:00.");
+            if ((inicio >= 13 * 60 && inicio <= 13 * 60 + 59) || (fin >= 13 * 60 + 1 && fin <= 14 * 60)) {
+                mostrarMensaje("Bloques JA no pueden iniciar o terminar entre 13:00 y 14:00.");
                 return false;
             }
-
             if ((fin - inicio) < 90) {
-                mostrarMensaje("Duración mínima de bloque JA: 1h30.");
+                mostrarMensaje("Duración mínima de bloque JA: 1 h 30 min.");
                 return false;
             }
         }
         return true;
     }
 
-    form.addEventListener('submit', function(e){
-        if (!validarBloquesJA()) e.preventDefault();
+    // ==================== CÁLCULO TOTAL HORAS JA ====================
+    function calcularTotalMinutosJA() {
+        let totalMinutos = 0;
+
+        document.querySelectorAll('#bloquesJA .block-card').forEach(bloque => {
+            const dia = bloque.querySelector('select[name^="ja_dia"]').value;
+            const entrada = bloque.querySelector('input[name^="ja_entrada"]').value;
+            const salida = bloque.querySelector('input[name^="ja_salida"]').value;
+            if (!entrada || !salida) return;
+
+            const [hE, mE] = entrada.split(":").map(Number);
+            const [hS, mS] = salida.split(":").map(Number);
+            const inicio = hE * 60 + mE;
+            const fin = hS * 60 + mS;
+
+            // Solo sumar si la salida es mayor a la entrada
+            if (fin > inicio) {
+                const duracion = fin - inicio;
+                totalMinutos += duracion;
+            }
+        });
+
+        // 🔹 Evitar duplicados visuales: si hay bloques idénticos, los ignoramos
+        const seen = new Set();
+        let totalUnico = 0;
+
+        document.querySelectorAll('#bloquesJA .block-card').forEach(bloque => {
+            const dia = bloque.querySelector('select[name^="ja_dia"]').value;
+            const entrada = bloque.querySelector('input[name^="ja_entrada"]').value;
+            const salida = bloque.querySelector('input[name^="ja_salida"]').value;
+            if (!entrada || !salida) return;
+
+            const key = `${dia}-${entrada}-${salida}`;
+            if (seen.has(key)) return; // evita sumar duplicados
+            seen.add(key);
+
+            const [hE, mE] = entrada.split(":").map(Number);
+            const [hS, mS] = salida.split(":").map(Number);
+            const inicio = hE * 60 + mE;
+            const fin = hS * 60 + mS;
+            if (fin > inicio) totalUnico += (fin - inicio);
+        });
+
+        return totalUnico;
+    }
+
+    function actualizarConteoJA() {
+        const totalMinutos = calcularTotalMinutosJA();
+        const horas = Math.floor(totalMinutos / 60);
+        const minutos = totalMinutos % 60;
+        const contador = document.getElementById('contadorJA');
+        if (contador) contador.textContent = `Total horas JA: ${horas} h ${minutos} min`;
+    }
+
+    document.addEventListener('input', e => {
+        if (e.target.name && e.target.name.startsWith('ja_')) actualizarConteoJA();
     });
 
-    btnClaseSi.addEventListener('click', ()=>{
-        btnClaseSi.classList.add('btn-selected'); btnClaseNo.classList.remove('btn-selected');
+    // ==================== GUARDAR HORARIO ====================
+    guardarHorario.addEventListener('click', function (e) {
+        e.preventDefault(); // evitar envío automático
+
+        const hayClases = document.querySelectorAll('#bloquesClases .block-card').length > 0;
+        const hayLaboral = document.querySelectorAll('#bloquesLaboral .block-card').length > 0;
+        const hayJA = document.querySelectorAll('#bloquesJA .block-card').length > 0;
+
+        // nada ingresado
+        if (!hayClases && !hayLaboral && !hayJA) {
+            mostrarMensaje("Por favor ingresa al menos un bloque de horario antes de guardar.");
+            return;
+        }
+
+        // validar JA
+        if (hayJA && !validarBloquesJA()) return;
+
+        // ✅ validar mínimo 23h50 (1430 min)
+        if (hayJA) {
+            const totalMinutosJA = calcularTotalMinutosJA();
+            const minimo = 23 * 60 + 50; // 23h50m = 1430 min
+            if (totalMinutosJA < minimo) {
+                mostrarMensaje("Debes registrar al menos 23 horas con 50 minutos en tus bloques JA para guardar.");
+                return;
+            }
+        }
+
+        // ✅ enviar formulario si todo está correcto
+        form.submit();
+    });
+
+    // ==================== FLUJO DE BOTONES ====================
+    btnClaseSi.addEventListener('click', () => {
+        btnClaseSi.classList.add('btn-selected');
+        btnClaseNo.classList.remove('btn-selected');
         seccionClases.classList.remove('d-none');
         preguntaUniversidad.classList.add('d-none');
         preguntaTrabajo.classList.add('d-none');
-        seccionLaboral.classList.add('d-none'); 
+        seccionLaboral.classList.add('d-none');
         seccionJA.classList.add('d-none');
         guardarHorario.classList.add('d-none');
     });
 
-    btnClaseNo.addEventListener('click', ()=>{
-        btnClaseNo.classList.add('btn-selected'); btnClaseSi.classList.remove('btn-selected');
+    btnClaseNo.addEventListener('click', () => {
+        btnClaseNo.classList.add('btn-selected');
+        btnClaseSi.classList.remove('btn-selected');
         seccionClases.classList.add('d-none');
         preguntaUniversidad.classList.add('d-none');
         preguntaTrabajo.classList.remove('d-none');
-        seccionLaboral.classList.add('d-none'); 
+        seccionLaboral.classList.add('d-none');
         seccionJA.classList.add('d-none');
         guardarHorario.classList.add('d-none');
     });
 
-    btnTrabajoSi.addEventListener('click', ()=>{
-        btnTrabajoSi.classList.add('btn-selected'); btnTrabajoNo.classList.remove('btn-selected');
+    btnTrabajoSi.addEventListener('click', () => {
+        btnTrabajoSi.classList.add('btn-selected');
+        btnTrabajoNo.classList.remove('btn-selected');
         preguntaTrabajo.classList.add('d-none');
         seccionLaboral.classList.remove('d-none');
         seccionJA.classList.add('d-none');
         guardarHorario.classList.remove('d-none');
     });
 
-    btnTrabajoNo.addEventListener('click', ()=>{
-        btnTrabajoNo.classList.add('btn-selected'); btnTrabajoSi.classList.remove('btn-selected');
+    btnTrabajoNo.addEventListener('click', () => {
+        btnTrabajoNo.classList.add('btn-selected');
+        btnTrabajoSi.classList.remove('btn-selected');
         preguntaTrabajo.classList.add('d-none');
         seccionLaboral.classList.add('d-none');
 
-        // Mostrar JA solo si no hay bloques de clase ni laborales
-        const hayClases = document.querySelectorAll('#bloquesClases .block-card').length > 0;
-        const hayLaboral = document.querySelectorAll('#bloquesLaboral .block-card').length > 0;
-        if (!hayClases && !hayLaboral) {
+        // Saber si respondió sí o no a universidad
+        const universidadSi = btnClaseSi.classList.contains('btn-selected');
+        const universidadNo = btnClaseNo.classList.contains('btn-selected');
+
+        // Mostrar JA solo si respondió NO a universidad y NO a trabajo
+        if (universidadNo) {
             seccionJA.classList.remove('d-none');
-            guardarHorario.classList.remove('d-none');
         } else {
             seccionJA.classList.add('d-none');
-            guardarHorario.classList.remove('d-none'); // Guardar directamente
         }
+
+        guardarHorario.classList.remove('d-none');
     });
 
-    document.getElementById('agregarBloqueClase').addEventListener('click', ()=>crearBloque('bloquesClases','clase'));
-    document.getElementById('agregarBloqueLaboral').addEventListener('click', ()=>crearBloque('bloquesLaboral','laboral'));
-    document.getElementById('agregarBloqueJA').addEventListener('click', ()=>crearBloque('bloquesJA','ja'));
-
-    document.getElementById('continuarDesdeClases').addEventListener('click', ()=>{
-        seccionClases.classList.add('d-none');
+    // Botón continuar
+    document.getElementById('continuarDesdeClases').addEventListener('click', e => {
+        const hayClases = document.querySelectorAll('#bloquesClases .block-card').length > 0;
+        if (!hayClases) {
+            e.preventDefault();
+            mostrarMensaje("Por favor agrega al menos un bloque de clases antes de continuar.");
+            return;
+        }
         preguntaTrabajo.classList.remove('d-none');
-        guardarHorario.classList.add('d-none');
+        seccionClases.classList.add('d-none');
     });
 
-    // Inicialización según Django
-    {% if universidad == 'si' %} btnClaseSi.click(); {% elif universidad == 'no' %} btnClaseNo.click(); {% endif %}
-    {% if trabajo == 'si' %} btnTrabajoSi.click(); {% elif trabajo == 'no' %} btnTrabajoNo.click(); {% endif %}
+    // Botones agregar bloque
+    document.getElementById('agregarBloqueClase').addEventListener('click', () => crearBloque('bloquesClases', 'clase'));
+    document.getElementById('agregarBloqueLaboral').addEventListener('click', () => crearBloque('bloquesLaboral', 'laboral'));
+    document.getElementById('agregarBloqueJA').addEventListener('click', () => crearBloque('bloquesJA', 'ja'));
 });
 </script>
 {% endblock %}

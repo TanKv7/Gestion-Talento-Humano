@@ -1,6 +1,6 @@
 python manage.py shell
 
-from core.models import Usuario, Coordinador, Practicante, Area
+from core.models import Horario, Practicante, Coordinador, Usuario, Area, TipoHorario
 
 print("=== USUARIOS ===")
 for u in Usuario.objects.all():

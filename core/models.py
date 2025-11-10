@@ -187,7 +187,7 @@ class Horario(models.Model):
     )
 
     practicante = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
+        'Practicante',
         on_delete=models.CASCADE,
         related_name='horarios',
         limit_choices_to={'rol': 'PRACTICANTE'},
@@ -203,7 +203,7 @@ class Horario(models.Model):
         ordering = ['bloque', 'dia', 'hora_entrada']
 
     def __str__(self):
-        return f"{self.practicante.username} - {self.dia} ({self.hora_entrada} - {self.hora_salida})"
+        return f"{self.practicante.usuario.username} - {self.dia} ({self.hora_entrada} - {self.hora_salida})"
 
     # Validación adicional (opcional)
     def clean(self):

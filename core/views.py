@@ -4,7 +4,7 @@ from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib.auth import update_session_auth_hash
 from django.contrib import messages
-from .models import Usuario, Coordinador, Practicante, Area, Horario, TipoHorario
+import core.models as m
 from .forms import CoordinadorEdicionForm, PracticanteEdicionForm, AreaForm, CoordinadorForm, PracticanteForm, ConfiguracionForm, HorarioForm
 from datetime import datetime, date, time, timedelta
 from django.views.decorators.http import require_POST
@@ -13,7 +13,7 @@ import json
 from django.http import JsonResponse, HttpResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
-from django.db.models import Max
+from django.db.models import Max, F, ExpressionWrapper, DurationField
 from collections import defaultdict
 from django.template.loader import render_to_string
 from weasyprint import HTML
@@ -61,7 +61,6 @@ def logout_view(request):
     logout(request)
     return redirect('login')
 
-
 # VISTA PRINCIPAL (COORDINADOR: ADMIN o SUPERVISOR)
 @login_required
 @user_passes_test(lambda u: u.rol == "COORDINADOR" and hasattr(u, "coordinador"))
@@ -72,7 +71,7 @@ def home_admin(request):
         "usuario": request.user,
         "nivel_acceso": coordinador.nivel_acceso,  # puede ser ADMIN o SUPERVISOR
         "tiene_datos": False,
-        "todos_los_usuarios": Usuario.objects.all(),
+        "todos_los_usuarios": m.Usuario.objects.all(),
     }
 
     return render(request, "core/admin_dashboard.html", context)
@@ -107,14 +106,14 @@ def gestion_usuarios(request):
 
     # Obtener las áreas dependiendo del nivel de acceso del coordinador
     if user.coordinador.nivel_acceso == "ADMIN":
-        areas = Area.objects.all().order_by('id')
+        areas = m.Area.objects.all().order_by('id')
     else:
-        areas = Area.objects.filter(creado_por=user.coordinador).order_by('id')
+        areas = m.Area.objects.filter(creado_por=user.coordinador).order_by('id')
 
     if user.coordinador.nivel_acceso == "ADMIN":
-        usuarios = Usuario.objects.exclude(id=user.id).order_by('id')
+        usuarios = m.Usuario.objects.exclude(id=user.id).order_by('id')
     else:
-        usuarios = Usuario.objects.filter(
+        usuarios = m.Usuario.objects.filter(
             rol="PRACTICANTE",
             practicante__area__creado_por=user.coordinador
         ).exclude(id=user.id).distinct().order_by('id')
@@ -138,7 +137,7 @@ def crear_usuario(request, tipo):
 
         # Limitar áreas si es SUPERVISOR y es practicante
         if tipo == "practicante" and hasattr(request.user, 'coordinador') and request.user.coordinador.nivel_acceso == "SUPERVISOR":
-            form.fields['area'].queryset = Area.objects.filter(creado_por=request.user.coordinador)
+            form.fields['area'].queryset = m.Area.objects.filter(creado_por=request.user.coordinador)
 
         form.instance.rol = tipo.upper()  # Convertir el valor del rol a mayúsculas (COORDINADOR o PRACTICANTE)
 
@@ -156,7 +155,7 @@ def crear_usuario(request, tipo):
 
         # Si el usuario es un coordinador con nivel "SUPERVISOR", limitamos las áreas para los practicantes
         if tipo == "practicante" and hasattr(request.user, 'coordinador') and request.user.coordinador.nivel_acceso == "SUPERVISOR":
-            form.fields['area'].queryset = Area.objects.filter(creado_por=request.user.coordinador)
+            form.fields['area'].queryset = m.Area.objects.filter(creado_por=request.user.coordinador)
 
         form.instance.rol = tipo.upper()  # Asignamos el valor 'COORDINADOR' o 'PRACTICANTE' en mayúsculas
 
@@ -165,7 +164,7 @@ def crear_usuario(request, tipo):
 @login_required
 @user_passes_test(es_coordinador)
 def editar_usuario(request, usuario_id):
-    user_obj = get_object_or_404(Usuario, id=usuario_id)
+    user_obj = get_object_or_404(m.Usuario, id=usuario_id)
 
     if user_obj.rol == "COORDINADOR":
         form_class = CoordinadorEdicionForm
@@ -174,7 +173,7 @@ def editar_usuario(request, usuario_id):
         tipo = "practicante"
         # 🔹 Asegurar que exista el objeto Practicante
         if not hasattr(user_obj, 'practicante'):
-            Practicante.objects.create(usuario=user_obj)
+            m.Practicante.objects.create(usuario=user_obj)
         form_class = PracticanteEdicionForm
 
     if request.method == "POST":
@@ -199,7 +198,7 @@ def editar_usuario(request, usuario_id):
 @login_required
 @user_passes_test(es_coordinador)
 def eliminar_usuario(request, usuario_id):
-    user_obj = get_object_or_404(Usuario, id=usuario_id)
+    user_obj = get_object_or_404(m.Usuario, id=usuario_id)
     tipo = "coordinador" if user_obj.rol == "COORDINADOR" else "practicante"
 
     if request.method == "POST":
@@ -208,7 +207,6 @@ def eliminar_usuario(request, usuario_id):
         return redirect('gestion_usuarios')
 
     return render(request, 'core/eliminar_usuario.html', {'tipo': tipo, 'nombre_usuario': user_obj.username})
-
 
 @login_required
 @user_passes_test(es_coordinador)
@@ -225,15 +223,11 @@ def crear_area(request):
         form = AreaForm()
     return render(request, 'core/crear_area.html', {'form': form})
 
-
-from django.shortcuts import render, get_object_or_404
-from .models import Area
-
 @login_required
 @user_passes_test(es_coordinador)
 def editar_area(request, area_id):
     # Obtener el área correspondiente al ID
-    area = get_object_or_404(Area, id=area_id)
+    area = get_object_or_404(m.Area, id=area_id)
 
     # Crear el formulario y pasarle los datos del área
     if request.method == 'POST':
@@ -247,11 +241,10 @@ def editar_area(request, area_id):
 
     return render(request, 'core/editar_area.html', {'form': form, 'area': area, 'area_id': area.id, 'nombre_area': area.nombre})
 
-
 @login_required
 @user_passes_test(es_coordinador)
 def eliminar_area(request, area_id):
-    area = get_object_or_404(Area, id=area_id)
+    area = get_object_or_404(m.Area, id=area_id)
 
     if request.method == "POST":
         area.delete()
@@ -373,57 +366,49 @@ def configuracion_practicante(request):
 @login_required
 @user_passes_test(es_coordinador)
 def gestion_horarios(request):
-    # 🔹 Practicantes que ya enviaron su horario al coordinador
-    practicantes_con_envio = Usuario.objects.filter(
-        rol='PRACTICANTE',
+    # PENDIENTES: bloques con estado PENDIENTE de practicantes que enviaron
+    horarios_pendientes = m.Horario.objects.filter(
+        estado='PENDIENTE',
         practicante__horario_enviado=True
-    )
+    ).select_related('practicante', 'practicante__usuario')
 
-    # 🔹 Horarios PENDIENTES (solo si el practicante ya envió)
-    horarios_pendientes = (
-        Horario.objects.filter(estado='PENDIENTE', practicante__in=practicantes_con_envio)
-        .select_related('practicante')
-    )
-    horarios_pendientes_por_usuario = {}
+    horarios_pendientes_por_practicante = {}
     for h in horarios_pendientes:
-        horarios_pendientes_por_usuario.setdefault(h.practicante, []).append(h)
+        horarios_pendientes_por_practicante.setdefault(h.practicante, []).append(h)
 
-    # 🔹 Horarios APROBADOS
-    horarios_aprobados = (
-        Horario.objects.filter(estado='APROBADO')
-        .select_related('practicante')
-    )
-    horarios_aprobados_por_usuario = {}
+    # APROBADOS
+    horarios_aprobados = m.Horario.objects.filter(
+        estado='APROBADO'
+    ).select_related('practicante', 'practicante__usuario')
+
+    horarios_aprobados_por_practicante = {}
     for h in horarios_aprobados:
-        horarios_aprobados_por_usuario.setdefault(h.practicante, []).append(h)
+        horarios_aprobados_por_practicante.setdefault(h.practicante, []).append(h)
 
-    # 🔹 Horarios DESAPROBADOS
-    horarios_desaprobados = (
-        Horario.objects.filter(estado='DESAPROBADO')
-        .select_related('practicante')
-    )
-    horarios_desaprobados_por_usuario = {}
+    # DESAPROBADOS
+    horarios_desaprobados = m.Horario.objects.filter(estado='RECHAZADO').select_related('practicante', 'practicante__usuario')
+
+    horarios_desaprobados_por_practicante = {}
     for h in horarios_desaprobados:
-        horarios_desaprobados_por_usuario.setdefault(h.practicante, []).append(h)
+        horarios_desaprobados_por_practicante.setdefault(h.practicante, []).append(h)
 
-    # 🔹 Practicantes sin horario o sin enviar horario aún
-    practicantes_con_horario = Usuario.objects.filter(
-        rol='PRACTICANTE',
-        id__in=Horario.objects.values_list('practicante_id', flat=True).distinct()
+    # Practicantes sin enviar
+    practicantes_sin_enviar = m.Practicante.objects.filter(
+        horarios__isnull=False,
+        horario_enviado=False
+    ).distinct()
+
+    # Practicantes sin ningún bloque
+    practicantes_sin_horario = m.Practicante.objects.filter(
+        horarios__isnull=True
     )
-    practicantes_sin_enviar = practicantes_con_horario.filter(practicante__horario_enviado=False)
-    practicantes_sin_horario = Usuario.objects.filter(
-        rol='PRACTICANTE'
-    ).exclude(id__in=practicantes_con_envio.values_list('id', flat=True))
-
-    # Combinar los que no tienen horario y los que no lo enviaron
-    usuarios_sin_horario = practicantes_sin_horario.union(practicantes_sin_enviar)
 
     context = {
-        'horarios_pendientes_por_usuario': horarios_pendientes_por_usuario,
-        'horarios_aprobados_por_usuario': horarios_aprobados_por_usuario,
-        'horarios_desaprobados_por_usuario': horarios_desaprobados_por_usuario,
-        'usuarios_sin_horario': usuarios_sin_horario,
+        'horarios_pendientes_por_practicante': horarios_pendientes_por_practicante,
+        'horarios_aprobados_por_practicante': horarios_aprobados_por_practicante,
+        'horarios_desaprobados_por_practicante': horarios_desaprobados_por_practicante,
+        'practicantes_sin_enviar': practicantes_sin_enviar,
+        'practicantes_sin_horario': practicantes_sin_horario,
     }
 
     return render(request, 'core/gestion_horarios.html', context)
@@ -431,11 +416,11 @@ def gestion_horarios(request):
 @login_required
 @user_passes_test(es_coordinador)
 def detalle_horario(request, usuario_id):
-    usuario = get_object_or_404(Usuario, id=usuario_id)
+    usuario = get_object_or_404(m.Usuario, id=usuario_id)
     practicante = usuario.practicante
     eventos = []
 
-    horarios = Horario.objects.filter(practicante=usuario)
+    horarios = m.Horario.objects.filter(practicante=practicante)
     total_horas_ja = 0.0
 
     DIA_MAP = {'LUNES': 0, 'MARTES': 1, 'MIÉRCOLES': 2, 'JUEVES': 3,
@@ -487,7 +472,7 @@ def detalle_horario(request, usuario_id):
         'eventos_json': json.dumps(eventos),
         'total_horas_ja': round(total_horas_ja, 2),
         'horario_enviado': practicante.horario_enviado,
-        'tipos_horario': TipoHorario.objects.all(),
+        'tipos_horario': m.TipoHorario.objects.all(),
     })
 
 @require_POST
@@ -499,16 +484,30 @@ def aprobar_desaprobador_horario(request):
     motivo = request.POST.get('motivo', '')
     modo_masivo = request.POST.get('modo_masivo', '0') == '1'
 
-    usuario = get_object_or_404(Usuario, id=usuario_id)
+    # ✅ Validar estado antes de actualizar
+    if nuevo_estado.upper() not in ['APROBADO', 'RECHAZADO']:
+        return redirect('gestion_horarios')
 
-    # Selección de horarios
-    horarios = Horario.objects.filter(practicante=usuario)
+    usuario = get_object_or_404(m.Usuario, id=usuario_id)
+    practicante = usuario.practicante
+
+    # ✅ Obtener los horarios del practicante
+    horarios = m.Horario.objects.filter(practicante=practicante)
 
     for h in horarios:
         h.estado = nuevo_estado.upper()
-        if nuevo_estado.lower() == 'desaprobado':
+        if nuevo_estado.upper() == 'RECHAZADO':
             h.motivo = motivo
+        else:
+            h.motivo = ""  # Limpiar motivo si fue aprobado
         h.save()
+
+    # ✅ Actualizar estado de envío del practicante
+    if nuevo_estado.upper() == 'RECHAZADO':
+        practicante.horario_enviado = False  # permite reenviar
+    else:
+        practicante.horario_enviado = True   # aprobado = no editable
+    practicante.save()
 
     return redirect('gestion_horarios')
 
@@ -530,22 +529,26 @@ def horario_general(request):
     ]
 
     # Traer horarios tipo JA
-    horarios = Horario.objects.filter(tipo_horario__nombre_tipo="JA").select_related('practicante').all()
+    horarios = (
+        m.Horario.objects
+        .filter(tipo_horario__nombre_tipo="JA", estado="APROBADO")  # ✅ Solo aprobados
+        .select_related("practicante__usuario", "practicante__area")
+    )
     tabla = defaultdict(lambda: defaultdict(list))
 
     # Colores dinámicos para áreas
     colores = ["#007bff", "#dc3545", "#28a745", "#ffc107", "#6f42c1"]
     areas_dict = {}
     areas_list = []
-    for idx, area in enumerate(Area.objects.all()):
+    for idx, area in enumerate(m.Area.objects.all()):
         color = colores[idx % len(colores)]
         areas_dict[area.nombre] = {"color": color}
         areas_list.append({"nombre": area.nombre, "color": color})
 
     # Llenar la tabla mapeando los horarios a las celdas que se superponen
     for h in horarios:
-        usuario_obj = h.practicante
-        practicante_obj = getattr(usuario_obj, 'practicante', None)
+        practicante_obj = h.practicante
+        usuario_obj = practicante_obj.usuario  
         nombre_completo = f"{usuario_obj.nombre} {usuario_obj.apellido}"
         dia = h.dia.capitalize()
 
@@ -554,12 +557,10 @@ def horario_general(request):
             inicio = hora_to_time(inicio_str)
             fin = hora_to_time(fin_str)
 
-            # Si hay intersección entre el horario real y la celda de la tabla
             if (h.hora_entrada < fin and h.hora_salida > inicio):
                 tabla[dia][hora_rango].append(nombre_completo)
 
-        # Asignar color según área
-        if practicante_obj and practicante_obj.area:
+        if practicante_obj.area:
             areas_dict[nombre_completo] = {"color": areas_dict[practicante_obj.area.nombre]["color"]}
         else:
             areas_dict[nombre_completo] = {"color": "#6c757d"}
@@ -587,22 +588,26 @@ def horario_general_pdf(request):
     ]
 
     # Traer horarios tipo JA
-    horarios = Horario.objects.filter(tipo_horario__nombre_tipo="JA").select_related('practicante').all()
+    horarios = (
+        m.Horario.objects
+        .filter(tipo_horario__nombre_tipo="JA", estado="APROBADO")  # ✅ Solo aprobados
+        .select_related("practicante__usuario", "practicante__area")
+    )
     tabla = defaultdict(lambda: defaultdict(list))
 
     # Colores dinámicos para áreas
     colores = ["#007bff", "#dc3545", "#28a745", "#ffc107", "#6f42c1"]
     areas_dict = {}
     areas_list = []
-    for idx, area in enumerate(Area.objects.all()):
+    for idx, area in enumerate(m.Area.objects.all()):
         color = colores[idx % len(colores)]
         areas_dict[area.nombre] = {"color": color}
         areas_list.append({"nombre": area.nombre, "color": color})
 
     # Llenar la tabla mapeando los horarios a las celdas que se superponen
     for h in horarios:
-        usuario_obj = h.practicante
-        practicante_obj = getattr(usuario_obj, 'practicante', None)
+        practicante_obj = h.practicante
+        usuario_obj = practicante_obj.usuario  # ✅ Usuario real
         nombre_completo = f"{usuario_obj.nombre} {usuario_obj.apellido}"
         dia = h.dia.capitalize()
 
@@ -611,15 +616,14 @@ def horario_general_pdf(request):
             inicio = hora_to_time(inicio_str)
             fin = hora_to_time(fin_str)
 
-            # Si hay intersección entre el horario real y la celda de la tabla
             if (h.hora_entrada < fin and h.hora_salida > inicio):
                 tabla[dia][hora_rango].append(nombre_completo)
 
-        # Asignar color según área
-        if practicante_obj and practicante_obj.area:
+        if practicante_obj.area:
             areas_dict[nombre_completo] = {"color": areas_dict[practicante_obj.area.nombre]["color"]}
         else:
             areas_dict[nombre_completo] = {"color": "#6c757d"}
+
 
     # Renderizar el template a HTML
     html_string = render_to_string(
@@ -630,7 +634,7 @@ def horario_general_pdf(request):
             "tabla": tabla,
             "areas": areas_dict,
             "areas_list": areas_list,
-            "pdf": True  # Puedes usar esta variable en el template para estilos especiales PDF
+            "pdf": True 
         }
     )
 
@@ -649,49 +653,38 @@ def horario_practicante(request):
     practicante = usuario.practicante
     eventos = []
 
-    # 📨 Enviar horario al coordinador
-    if request.method == "POST" and "enviar_coordinador" in request.POST:
-        if not practicante.horario_enviado:
-            practicante.horario_enviado = True
-            practicante.save()
-            messages.success(request, "✅ Tu horario fue enviado al coordinador correctamente.")
-        else:
-            messages.info(request, "Ya enviaste tu horario previamente.")
-        return redirect("horario_practicante")
-
-    # 📅 Cargar horarios del usuario (NO del modelo Practicante)
-    horarios = Horario.objects.filter(practicante=usuario)
-    total_horas_ja = 0.0
-
     DIA_MAP = {
         'LUNES': 1, 'MARTES': 2, 'MIÉRCOLES': 3, 'JUEVES': 4,
         'VIERNES': 5, 'SÁBADO': 6, 'DOMINGO': 0,
     }
 
-    dias_presenciales = (
-        [d.upper() for d in practicante.dias_presenciales]
-        if practicante.dias_presenciales else []
-    )
+    dias_presenciales = [d.upper() for d in practicante.dias_presenciales] if practicante.dias_presenciales else []
 
-    fmt = "%H:%M:%S"
+    horarios = m.Horario.objects.filter(practicante=practicante)
+    total_horas_ja = 0
 
-    # 🧠 Construir eventos para el calendario
+    # 🔹 Revisar si hay bloques rechazados
+    hay_rechazados = horarios.filter(estado="RECHAZADO").exists()
+    ultimo_rechazado = horarios.filter(estado="RECHAZADO").exclude(motivo__exact='').last()
+    motivos_rechazo = [ultimo_rechazado.motivo] if ultimo_rechazado else []
+
+    # 🔹 Crear eventos
     for h in horarios:
-        entrada_dt = datetime.strptime(h.hora_entrada.strftime(fmt), fmt)
-        salida_dt = datetime.strptime(h.hora_salida.strftime(fmt), fmt)
-        duracion_horas = (salida_dt - entrada_dt).seconds / 3600
+        entrada_dt = datetime.combine(date.today(), h.hora_entrada)
+        salida_dt = datetime.combine(date.today(), h.hora_salida)
+        duracion_horas = (salida_dt - entrada_dt).total_seconds() / 3600
 
         nombre_tipo = h.tipo_horario.nombre_tipo.strip().upper()
         presencial = False
         color = '#9E9E9E'
 
         if nombre_tipo == 'JA':
+            total_horas_ja += duracion_horas
             if h.dia.upper() in dias_presenciales:
-                color = '#1E3A8A'  # 🏢 JA presencial
+                color = '#1E3A8A'
                 presencial = True
             else:
-                color = '#4F8DF5'  # JA virtual
-            total_horas_ja += duracion_horas
+                color = '#4F8DF5'
         elif nombre_tipo == 'LABORALES':
             color = '#43A047'
         elif nombre_tipo == 'CLASE':
@@ -699,7 +692,7 @@ def horario_practicante(request):
 
         eventos.append({
             'id': h.id,
-            'title': h.tipo_horario.get_nombre_tipo_display(),
+            'title': f"{h.tipo_horario.get_nombre_tipo_display()}",
             'daysOfWeek': [DIA_MAP.get(h.dia.upper(), 1)],
             'startTime': h.hora_entrada.strftime('%H:%M:%S'),
             'endTime': h.hora_salida.strftime('%H:%M:%S'),
@@ -710,41 +703,67 @@ def horario_practicante(request):
             'tipo': nombre_tipo,
         })
 
-    puede_enviar = total_horas_ja >= 23.5
+    # ⚠️ Primero definimos el estado general del horario
+    if not horarios.exists():
+        estado_horario = "pendiente"  # No tiene horarios creados
+    elif horarios.filter(estado="APROBADO").exists():
+        estado_horario = "aprobado"
+    elif hay_rechazados:
+        estado_horario = "rechazado"
+    elif practicante.horario_enviado:
+        estado_horario = "enviado"
+    else:
+        estado_horario = "pendiente"
+    # 🔹 Editable si no ha sido enviado o fue rechazado
+    editable = (not practicante.horario_enviado) or hay_rechazados
 
-    # ✅ Enviar lista y JSON al template
+    # 🔹 Puede enviar si cumple horas JA mínimas y no está aprobado
+    puede_enviar = (
+        total_horas_ja >= 23.5 and
+        (not practicante.horario_enviado or hay_rechazados or estado_horario == "rechazado") and
+        estado_horario != "aprobado"
+    )
+
     return render(request, 'core/horario-practicante.html', {
         'eventos': eventos,
         'eventos_json': json.dumps(eventos),
         'total_horas_ja': round(total_horas_ja, 2),
-        'tipos_horario': TipoHorario.objects.all(),
+        'tipos_horario': m.TipoHorario.objects.all(),
         'puede_enviar': puede_enviar,
+        'editable': editable,
+        'estado_horario': estado_horario,
         'horario_enviado': practicante.horario_enviado,
+        'hay_rechazados': hay_rechazados,
+        'motivos_rechazo': motivos_rechazo,
     })
 
-
-@login_required
+@login_required 
 @user_passes_test(lambda u: hasattr(u, 'practicante'))
 def registrar_horario(request):
     usuario = request.user
+    practicante = usuario.practicante
+
+    # ⚡ Forzar horario_enviado a False al registrar nuevos bloques
+    practicante.horario_enviado = False
+    practicante.save()
 
     # Obtener o crear tipos de horario
-    tipo_clase, _ = TipoHorario.objects.get_or_create(nombre_tipo='CLASE')
-    tipo_laboral, _ = TipoHorario.objects.get_or_create(nombre_tipo='LABORALES')
-    tipo_ja, _ = TipoHorario.objects.get_or_create(nombre_tipo='JA')
+    tipo_clase, _ = m.TipoHorario.objects.get_or_create(nombre_tipo='CLASE')
+    tipo_laboral, _ = m.TipoHorario.objects.get_or_create(nombre_tipo='LABORALES')
+    tipo_ja, _ = m.TipoHorario.objects.get_or_create(nombre_tipo='JA')
 
     dias_semana = ['LUNES','MARTES','MIÉRCOLES','JUEVES','VIERNES','SÁBADO','DOMINGO']
 
     if request.method == "POST":
         errores = []
         total_ja_minutos = 0
-
-        # Limpiar horarios existentes
-        Horario.objects.filter(practicante=usuario).delete()
-
         bloques_clase, bloques_laboral, bloques_ja = [], [], []
 
-        # Procesar bloques
+        # Solo se pueden editar bloques PENDIENTE si aún no se envió el horario
+        if not practicante.horario_enviado:
+            m.Horario.objects.filter(practicante=practicante, estado='PENDIENTE').delete()
+
+        # Procesar bloques enviados en el formulario
         for tipo, prefix in [(tipo_clase, 'clase'), (tipo_laboral, 'laboral'), (tipo_ja, 'ja')]:
             for key in request.POST:
                 if key.startswith(f'{prefix}_dia_'):
@@ -759,19 +778,17 @@ def registrar_horario(request):
                     entrada = datetime.strptime(entrada_str, "%H:%M").time()
                     salida = datetime.strptime(salida_str, "%H:%M").time()
 
-                    # Validación general: salida > entrada
+                    # Validación general
                     if salida <= entrada:
                         errores.append(f"Bloque {prefix} #{index}: la hora de entrada debe ser menor que la de salida.")
                         continue
 
                     # Validaciones exclusivas JA
                     if tipo == tipo_ja:
-                        # Prohibido 13:00–13:59 entrada y 13:01–14:00 salida
                         if (time(13,0) <= entrada <= time(13,59)) or (time(13,1) <= salida <= time(14,0)):
                             errores.append(f"Bloque JA #{index}: horario no permitido entre 13:00 y 14:00.")
                             continue
 
-                        # Duración mínima 1h30
                         duracion = datetime.combine(datetime.today(), salida) - datetime.combine(datetime.today(), entrada)
                         if duracion < timedelta(hours=1, minutes=30):
                             errores.append(f"Bloque JA #{index}: duración mínima 1h30.")
@@ -779,9 +796,9 @@ def registrar_horario(request):
 
                         total_ja_minutos += duracion.total_seconds() / 60
 
-                    # Guardar bloque
-                    Horario.objects.create(
-                        practicante=usuario,
+                    # Guardar bloque como PENDIENTE
+                    m.Horario.objects.create(
+                        practicante=practicante,
                         tipo_horario=tipo,
                         dia=dia,
                         hora_entrada=entrada,
@@ -790,48 +807,23 @@ def registrar_horario(request):
                         estado='PENDIENTE'
                     )
 
-                    # Guardar datos para mantenerlos en el template
                     bloque_data = {'dia': dia, 'entrada': entrada_str, 'salida': salida_str}
                     if prefix == 'clase': bloques_clase.append(bloque_data)
                     elif prefix == 'laboral': bloques_laboral.append(bloque_data)
                     elif prefix == 'ja': bloques_ja.append(bloque_data)
 
-        # Validar total JA semanal
-        if total_ja_minutos < (23 * 60 + 50) and bloques_ja:
-            errores.append("Total semanal de horas JA mínimo 23 horas con 50 minutos.")
-
         if errores:
             for e in errores:
                 messages.error(request, e)
-
-        # Variables para flujo de preguntas
-        universidad = 'si' if bloques_clase else 'no'
-        trabajo = 'si' if bloques_laboral else 'no'
-
-        # Decidir a qué vista renderizar según si hay errores o flujo de preguntas
-        if errores or not (bloques_clase or bloques_laboral or bloques_ja):
             return render(request, 'core/registrar-horario.html', {
                 'dias_semana': dias_semana,
                 'bloques_clase': bloques_clase,
                 'bloques_laboral': bloques_laboral,
                 'bloques_ja': bloques_ja,
-                'universidad': universidad,
-                'trabajo': trabajo,
             })
 
-        # Redirección si se registraron bloques de Clase o Laboral
-        if bloques_clase or bloques_laboral:
-            messages.success(request, "Horario registrado correctamente.")
-            return redirect('horario_practicante')
-
-        # Si solo hay JA y pasaron validaciones, quedarse en la página
-        messages.success(request, "Bloques JA guardados correctamente.")
-        return render(request, 'core/registrar-horario.html', {
-            'dias_semana': dias_semana,
-            'bloques_ja': bloques_ja,
-            'universidad': 'no',
-            'trabajo': 'no',
-        })
+        messages.success(request, "Horario registrado correctamente.")
+        return redirect('horario_practicante')
 
     # GET → mostrar formulario vacío
     return render(request, 'core/registrar-horario.html', {
@@ -839,35 +831,41 @@ def registrar_horario(request):
         'bloques_clase': [],
         'bloques_laboral': [],
         'bloques_ja': [],
-        'universidad': None,
-        'trabajo': None,
     })
 
 @login_required
 @user_passes_test(lambda u: hasattr(u, 'practicante'))
 def enviar_horario_coordinador(request):
     usuario = request.user
-    horarios = Horario.objects.filter(practicante=usuario)
+    practicante = usuario.practicante
 
-    total_horas_ja = 0.0
-    for h in horarios.filter(tipo_horario__nombre_tipo='JA'):
-        # Convertir time a datetime usando un mismo día
-        entrada_dt = datetime.combine(date.today(), h.hora_entrada)
-        salida_dt = datetime.combine(date.today(), h.hora_salida)
-        total_horas_ja += (salida_dt - entrada_dt).total_seconds() / 3600
-
-    if total_horas_ja < 23.5:
-        messages.error(request, "Debes completar al menos 23.5 horas JA antes de enviar tu horario.")
+    if practicante.horario_enviado:
+        messages.warning(request, "⚠️ Ya enviaste tu horario. No puedes enviarlo nuevamente.")
         return redirect('horario_practicante')
 
-    # Cambiar estado de todos los bloques a 'PENDIENTE'
+    horarios = m.Horario.objects.filter(practicante=practicante)
+
+    # Calcular total de horas JA
+    total_horas_ja = sum(
+        (datetime.combine(date.today(), h.hora_salida) - datetime.combine(date.today(), h.hora_entrada)).total_seconds() / 3600
+        for h in horarios.filter(tipo_horario__nombre_tipo='JA')
+    )
+
+    if total_horas_ja < 23.5:
+        messages.error(
+            request,
+            f"Debes completar al menos 23.5 horas JA antes de enviar tu horario. Total actual: {round(total_horas_ja, 2)} h"
+        )
+        return redirect('horario_practicante')
+
+    # Cambiar estado de todos los bloques a PENDIENTE
     horarios.update(estado='PENDIENTE')
 
-    # Marcar que el practicante ya envió su horario
-    usuario.practicante.horario_enviado = True
-    usuario.practicante.save()
+    # Marcar que el practicante envió su horario
+    practicante.horario_enviado = True
+    practicante.save()
 
-    messages.success(request, "Tu horario fue enviado al coordinador correctamente.")
+    messages.success(request, "✅ Tu horario fue enviado al coordinador correctamente.")
     return redirect('horario_practicante')
 
 @login_required
@@ -878,13 +876,13 @@ def crear_horario(request):
             data = json.loads(request.body)
 
             # Obtener el último bloque del mismo día para este practicante
-            ultimo_bloque = Horario.objects.filter(
-                practicante=request.user,
+            ultimo_bloque = m.Horario.objects.filter(
+                practicante=request.user.practicante,
                 dia=data['dia']
             ).aggregate(Max('bloque'))['bloque__max'] or 0
 
-            horario = Horario.objects.create(
-                practicante=request.user,
+            horario = m.Horario.objects.create(
+                practicante=request.user.practicante,
                 tipo_horario_id=data['tipo_horario_id'],
                 dia=data['dia'],
                 hora_entrada=data['hora_entrada'],
@@ -901,8 +899,8 @@ def crear_horario(request):
 @user_passes_test(es_practicante)
 def editar_horario(request, id):
     try:
-        horario = Horario.objects.get(id=id, practicante=request.user)
-    except Horario.DoesNotExist:
+        horario = m.Horario.objects.get(id=id, practicante=request.user.practicante)
+    except m.Horario.DoesNotExist:
         return JsonResponse({'ok': False, 'error': 'Bloque no encontrado'}, status=404)
 
     if request.method == 'GET':
@@ -935,7 +933,7 @@ def editar_horario(request, id):
 @login_required
 @user_passes_test(es_practicante)
 def eliminar_horario(request, id):
-    horario = get_object_or_404(Horario, id=id, practicante=request.user)
+    horario = get_object_or_404(m.Horario, id=id, practicante=request.user.practicante)
     
     if request.method == 'DELETE':
         horario.delete()
