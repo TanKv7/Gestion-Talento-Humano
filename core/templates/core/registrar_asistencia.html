@@ -1,0 +1,86 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Registrar Asistencia</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+</head>
+<body style="background-color: #0d6efd;">
+
+<div class="container mt-5" style="max-width: 600px;">
+
+  <!-- Logo centrado -->
+  <div class="text-center mb-4">
+    <img src="{% static 'img/logoJAP.png' %}" alt="Logo" style="max-height: 80px;">
+  </div>
+
+  <div class="card p-4 shadow rounded">
+    <h3 class="mb-4 text-center text-primary">Registrar Asistencia</h3>
+
+    <p><strong>Usuario:</strong> {{ usuario }}</p>
+    <p><strong>Nombre:</strong> {{ nombre }} {{ apellido }}</p>
+    <p><strong>Fecha y Hora:</strong> {{ fecha_hora|date:"Y-m-d H:i" }}</p>
+
+    <form method="POST">
+      {% csrf_token %}
+      <input type="hidden" name="token" value="{{ token }}" />
+
+      <div class="mb-3">
+        <label for="ubicacion_visible" class="form-label">Ubicación detectada (lat, lon)</label>
+        <input type="text" id="ubicacion_visible" class="form-control" value="{{ ubicacion|default:'Obteniendo ubicación...' }}" readonly />
+      </div>
+
+      <input type="hidden" id="ubicacion" name="ubicacion" value="{{ ubicacion }}" />
+
+      <button type="submit" class="btn btn-primary w-100" id="btnRegistrar" disabled>Registrar Asistencia</button>
+    </form>
+  </div>
+</div>
+
+<script>
+  function obtenerUbicacion() {
+    const ubicacionVisible = document.getElementById('ubicacion_visible');
+    const ubicacionInput = document.getElementById('ubicacion');
+    const btnRegistrar = document.getElementById('btnRegistrar');
+
+    if (!("geolocation" in navigator)) {
+      ubicacionVisible.value = "❌ Tu navegador no soporta geolocalización.";
+      btnRegistrar.disabled = true;
+      return;
+    }
+
+    ubicacionVisible.value = "📍 Obteniendo ubicación...";
+    btnRegistrar.disabled = true;
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude.toFixed(6);
+        const lon = pos.coords.longitude.toFixed(6);
+        ubicacionVisible.value = `${lat}, ${lon}`;
+        ubicacionInput.value = `${lat},${lon}`;
+        btnRegistrar.disabled = false;
+      },
+      (err) => {
+        let msg = "❌ Error desconocido.";
+        switch (err.code) {
+          case err.PERMISSION_DENIED:
+            msg = "❌ Permiso de ubicación denegado.";
+            break;
+          case err.POSITION_UNAVAILABLE:
+            msg = "❌ Ubicación no disponible.";
+            break;
+          case err.TIMEOUT:
+            msg = "⏱️ Tiempo de espera agotado.";
+            break;
+        }
+        ubicacionVisible.value = msg;
+        btnRegistrar.disabled = true;
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  }
+
+  window.onload = obtenerUbicacion;
+</script>

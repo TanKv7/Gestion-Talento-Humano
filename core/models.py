@@ -1,6 +1,8 @@
 from django.db import models
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from datetime import datetime
 
 # MANAGER PERSONALIZADO
 class UsuarioManager(BaseUserManager):
@@ -214,3 +216,103 @@ class Horario(models.Model):
 
         if self.estado == 'RECHAZADO' and not self.motivo:
             raise ValidationError("Debe especificar un motivo cuando el horario es rechazado.")
+
+# TABLA Asistencia
+class Asistencia(models.Model):
+    """
+    Registra la asistencia de los practicantes para horarios JA aprobados,
+    calculando automáticamente el estado según entrada/salida.
+    """
+    ESTADOS_ASISTENCIA = [
+        ('PRESENTE', 'Presente'),
+        ('TARDANZA', 'Tardanza'),
+        ('AUSENTE', 'Ausente'),
+        ('SALIDA_ANTICIPADA', 'Salida Anticipada'),
+    ]
+
+    practicante = models.ForeignKey(
+        'Practicante',
+        on_delete=models.CASCADE,
+        related_name='asistencias',
+        verbose_name='Practicante'
+    )
+
+    horario = models.ForeignKey(
+        'Horario',
+        on_delete=models.CASCADE,
+        related_name='asistencias',
+        verbose_name='Horario Asociado',
+        limit_choices_to={'estado': 'APROBADO', 'tipo_horario__nombre_tipo': 'JA'}
+    )
+
+    fecha_hora = models.DateTimeField(
+        verbose_name='Fecha y Hora de la Marca'
+    )
+
+    ubicacion = models.CharField(
+        max_length=255,
+        verbose_name='Ubicación del Registro'
+    )
+
+    estado_asistencia = models.CharField(
+        max_length=20,
+        choices=ESTADOS_ASISTENCIA,
+        blank=True,
+        null=True,
+        verbose_name='Estado de Asistencia'
+    )
+
+    creado_en = models.DateTimeField(auto_now_add=True)
+    actualizado_en = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Asistencia'
+        verbose_name_plural = 'Asistencias'
+        ordering = ['practicante', 'fecha_hora']
+
+    def __str__(self):
+        return f"{self.practicante.usuario.username} - {self.fecha_hora} - {self.ubicacion} ({self.estado_asistencia})"
+
+    def clean(self):
+        """
+        Calcula automáticamente el estado de asistencia según la marca y horario.
+        """
+        if self.horario:
+            # Solo horarios APROBADOS y tipo JA
+            if self.horario.estado != 'APROBADO' or self.horario.tipo_horario.nombre_tipo != 'JA':
+                raise ValidationError("Solo se puede registrar asistencia para horarios JA aprobados.")
+
+            # Comparar el día de la marca con el día del horario
+            dia_marca = self.fecha_hora.strftime('%A').upper()
+            dia_horario = self.horario.dia.upper()
+            if dia_marca != dia_horario:
+                self.estado_asistencia = 'AUSENTE'
+                return
+
+            # Hora de marca y hora de horario
+            hora_marca = self.fecha_hora.time()
+            hora_entrada = self.horario.hora_entrada
+            hora_salida = self.horario.hora_salida
+
+            # Determinar si la marca es entrada o salida
+            diferencia_entrada = abs(datetime.combine(datetime.today(), hora_marca) -
+                                     datetime.combine(datetime.today(), hora_entrada))
+            diferencia_salida = abs(datetime.combine(datetime.today(), hora_marca) -
+                                    datetime.combine(datetime.today(), hora_salida))
+
+            if diferencia_entrada <= diferencia_salida:
+                # Marca de entrada
+                if hora_marca <= hora_entrada:
+                    self.estado_asistencia = 'PRESENTE'
+                else:
+                    self.estado_asistencia = 'TARDANZA'
+            else:
+                # Marca de salida
+                if hora_marca >= hora_salida:
+                    self.estado_asistencia = 'PRESENTE'
+                else:
+                    self.estado_asistencia = 'SALIDA_ANTICIPADA'
+
+    def save(self, *args, **kwargs):
+        self.clean()  # Calcula estado antes de guardar
+        super().save(*args, **kwargs)

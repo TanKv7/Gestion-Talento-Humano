@@ -29,9 +29,9 @@ ALLOWED_HOSTS = ['*']
 CSRF_TRUSTED_ORIGINS = [
     'https://8080-cs-837855331998-default.cs-us-east1-vpcf.cloudshell.dev',
     'https://8000-cs-837855331998-default.cs-us-east1-vpcf.cloudshell.dev',
+    'https://2882723cfb58.ngrok-free.app',
     
 ]
-
 
 # Application definition
 
@@ -143,3 +143,7 @@ EMAIL_USE_TLS = True
 EMAIL_HOST_USER = 'proyectos77general@gmail.com'  # tu correo electrónico
 EMAIL_HOST_PASSWORD = 'ynyh eusy cgxq giyb'  # contraseña o contraseña de app
 DEFAULT_FROM_EMAIL = EMAIL_HOST_USER
+
+LOGIN_URL = '/'
+LOGIN_REDIRECT_URL = '/home_practicante/'
+LOGOUT_REDIRECT_URL = '/'

@@ -1,0 +1,99 @@
+{% extends 'core/base_practicante.html' %}
+{% load static %}
+
+{% block title %}Registrar Asistencia{% endblock %}
+
+{% block extra_css %}
+<style>
+/* Contenedor del QR */
+.qr-wrapper {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+}
+
+/* Card */
+.card {
+    border: none;
+    border-radius: 16px;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.07);
+    background: white;
+    max-width: 480px;
+    width: 100%;
+    padding: 1.5rem;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+/* Título dentro del card */
+.card h4 {
+    margin-bottom: 1rem !important;
+}
+
+/* Imagen QR */
+#qrImage {
+    width: 220px;
+    height: 220px;
+    max-width: 100%;
+    display: block;
+    margin: 0 auto;
+    transition: transform 0.3s ease;
+    cursor: pointer;
+}
+
+#qrImage:hover {
+    transform: scale(1.05);
+}
+
+/* Alerta de no tener horario */
+.alert-no-horario {
+    margin-top: 1rem;
+    padding: 1rem;
+    background-color: #fff3cd;
+    color: #856404;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 1rem;
+    box-shadow: 0 3px 6px rgba(184, 145, 0, 0.3);
+    max-width: 90%;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="qr-wrapper">
+    <div class="card">
+        <h4>Escanea y registra tu asistencia</h4>
+
+        {% if tiene_horario %}
+            <img id="qrImage" src="data:image/png;base64,{{ qr_img }}" alt="Código QR" />
+            <p class="mt-3 text-muted" style="font-size: 0.9rem;">Haz clic en el QR para refrescarlo si expira.</p>
+        {% else %}
+            <div class="alert-no-horario text-center">
+                <i class="fas fa-calendar-times fa-2x mb-2"></i>
+                <h5 class="fw-semibold">Horario no registrado</h5>
+                <p class="mb-0">No puedes registrar asistencia hasta que tengas un horario aprobado.</p>
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// Permite refrescar el QR haciendo clic
+const qrImg = document.getElementById('qrImage');
+if (qrImg) {
+    qrImg.addEventListener('click', function () {
+        location.reload();
+    });
+}
+</script>
+{% endblock %}

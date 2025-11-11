@@ -36,7 +36,14 @@ urlpatterns = [
     path('editar_horario/<int:id>/', views.editar_horario, name='editar_horario'),
     path('horarios/<int:id>/eliminar/', views.eliminar_horario, name='eliminar_horario'),
 
-    
+     # Gestión de Asistencia
+    path('gestion-asistencias/', views.detalle_asistencias, name='detalle_asistencias'),
+
+     # Asistencia del practicante
+    path('asistencia/', views.asistencia, name='asistencia'),
+    path('asistencia/registrar_asistencia/', views.registrar_asistencia, name='registrar_asistencia'),
+    path('asistencias-por-dia/', views.asistencias_por_dia, name='asistencias_por_dia'),
+
      # Configuración
     path('configuracion/', views.configuracion, name='configuracion'),
     path('configuracion-practicante/', views.configuracion_practicante, name='configuracion_practicante'),

@@ -69,8 +69,16 @@
         <div class="collapse navbar-collapse" id="navbarNav">
             <ul class="navbar-nav ms-auto">
                 <li class="nav-item"><a class="nav-link {% block active_inicio %}{% endblock %}" href="{% url 'home_practicante' %}">Inicio</a></li>
-                <li class="nav-item"><a class="nav-link {% block active_registro %}{% endblock %}" href="">Registrar Asistencia</a></li>
-                <li class="nav-item"><a class="nav-link {% block active_dia %}{% endblock %}" href="">Asistencias por día</a></li>
+                <li class="nav-item">
+                    <a class="nav-link {% block active_registro %}{% endblock %}" href="{% url 'asistencia' %}">
+                        Registrar Asistencia
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% block active_dia %}{% endblock %}" href="{% url 'asistencias_por_dia' %}">
+                        Asistencias por día
+                    </a>
+                </li>
                 <li class="nav-item">
                     <a class="nav-link {% block active_horario %}{% endblock %}" href="{% url 'horario_practicante' %}">
                         Mi horario

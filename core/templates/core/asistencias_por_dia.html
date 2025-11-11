@@ -1,0 +1,191 @@
+{% extends 'core/base_practicante.html' %}
+{% load static %}
+
+{% block title %}Asistencias por Día{% endblock %}
+{% block active_dia %}active{% endblock %}
+
+{% block extra_css %}
+<style>
+    table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+
+    thead tr {
+        background-color: #0d6efd;
+        color: white;
+    }
+
+    th, td {
+        padding: 0.75rem 1rem;
+        border: 1px solid #dee2e6;
+        text-align: center;
+    }
+
+    tbody tr:hover {
+        background-color: #e9f0ff;
+    }
+
+    .filters {
+        margin-bottom: 1.5rem;
+    }
+
+    .filters label {
+        font-weight: 600;
+    }
+
+    .toggle-buttons {
+        margin-top: 2rem;
+        text-align: center;
+    }
+
+    .toggle-buttons .btn {
+        min-width: 150px;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container mt-5">
+    <h1 class="mb-4 text-center">Historial de Asistencias</h1>
+
+    {% if not asistencias_entrada and not asistencias_salida %}
+        <!-- No hay registros -->
+        <div class="d-flex justify-content-center align-items-center mt-5">
+            <div class="text-center p-5 bg-light border rounded shadow-sm" style="max-width: 550px; width: 100%;">
+                <i class="fas fa-folder-open fa-3x text-info mb-3"></i>
+                <h4 class="fw-semibold text-secondary">Historial no disponible</h4>
+                <p class="text-muted mb-3">No se puede visualizar el historial de asistencias porque no hay registros para mostrar.</p>
+
+                <!-- 🔄 Botón Refrescar agregado -->
+                <a href="{% url 'asistencias_por_dia' %}" class="btn btn-outline-primary">
+                    <i class="fas fa-sync-alt"></i> Refrescar
+                </a>
+            </div>
+        </div>
+    {% else %}
+        <!-- Filtros -->
+        <form method="get" class="filters row g-3 justify-content-center align-items-center">
+            <div class="col-auto">
+                <label for="fecha" class="form-label">Filtrar por día:</label>
+                <input type="date" id="fecha" name="fecha" class="form-control" value="{{ filtro_fecha }}">
+            </div>
+            <div class="col-auto">
+                <label for="mes" class="form-label">Filtrar por mes:</label>
+                <input type="month" id="mes" name="mes" class="form-control" value="{{ filtro_mes }}">
+            </div>
+            <div class="col-auto align-self-end">
+                <button type="submit" class="btn btn-primary">Filtrar</button>
+                <a href="{% url 'asistencias_por_dia' %}" class="btn btn-secondary ms-2">Limpiar</a>
+            </div>
+        </form>
+
+        <!-- Botones de Sección -->
+        <div class="toggle-buttons">
+            <button id="btnEntrada" class="btn btn-primary me-2" onclick="mostrarEntrada()">Ver Entradas</button>
+            <button id="btnSalida" class="btn btn-outline-success" onclick="mostrarSalida()">Ver Salidas</button>
+        </div>
+
+        <!-- Tabla Entrada -->
+        <div id="seccionEntrada" class="table-responsive mt-4">
+            <h3 class="text-center mb-3">Registros de Hora de Entrada</h3>
+            <table class="table table-striped table-hover">
+                <thead>
+                    <tr>
+                        <th>Fecha</th>
+                        <th>Hora Esperada</th>
+                        <th>Hora Registrada</th>
+                        <th>Estado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in asistencias_entrada %}
+                    <tr>
+                        <td>{{ item.fecha }}</td>
+                        <td>{{ item.esperado }}</td>
+                        <td>{{ item.registrado }}</td>
+                        <td>
+                            {% if item.estado == "Puntual" %}
+                                <span class="badge bg-success">Puntual</span>
+                            {% elif item.estado == "Tardanza" %}
+                                <span class="badge bg-warning text-dark">Tardanza</span>
+                            {% else %}
+                                <span class="badge bg-danger">{{ item.estado }}</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Tabla Salida -->
+        <div id="seccionSalida" class="table-responsive mt-4" style="display: none;">
+            <h3 class="text-center mb-3">Registros de Hora de Salida</h3>
+            <table class="table table-striped table-hover">
+                <thead>
+                    <tr>
+                        <th>Fecha</th>
+                        <th>Hora Esperada</th>
+                        <th>Hora Registrada</th>
+                        <th>Estado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in asistencias_salida %}
+                    <tr>
+                        <td>{{ item.fecha }}</td>
+                        <td>{{ item.esperado }}</td>
+                        <td>{{ item.registrado }}</td>
+                        <td>
+                            {% if item.estado == "Correcto" %}
+                                <span class="badge bg-success">Correcto</span>
+                            {% elif item.estado == "Salida anticipada" %}
+                                <span class="badge bg-danger">Salida anticipada</span>
+                            {% elif item.estado == "No registrada" %}
+                                <span class="badge bg-secondary">No registrada</span>
+                            {% else %}
+                                <span class="badge bg-warning text-dark">{{ item.estado }}</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    function mostrarEntrada() {
+        document.getElementById("seccionEntrada").style.display = "block";
+        document.getElementById("seccionSalida").style.display = "none";
+
+        document.getElementById("btnEntrada").classList.remove("btn-outline-primary");
+        document.getElementById("btnEntrada").classList.add("btn-primary");
+
+        document.getElementById("btnSalida").classList.remove("btn-success");
+        document.getElementById("btnSalida").classList.add("btn-outline-success");
+    }
+
+    function mostrarSalida() {
+        document.getElementById("seccionEntrada").style.display = "none";
+        document.getElementById("seccionSalida").style.display = "block";
+
+        document.getElementById("btnEntrada").classList.remove("btn-primary");
+        document.getElementById("btnEntrada").classList.add("btn-outline-primary");
+
+        document.getElementById("btnSalida").classList.remove("btn-outline-success");
+        document.getElementById("btnSalida").classList.add("btn-success");
+    }
+
+    // Mostrar tabla de entrada por defecto
+    window.addEventListener('DOMContentLoaded', function () {
+        mostrarEntrada();
+    });
+</script>
+{% endblock %}
+
+

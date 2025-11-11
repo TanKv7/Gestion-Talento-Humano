@@ -5,6 +5,7 @@ from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib.auth import update_session_auth_hash
 from django.contrib import messages
 import core.models as m
+from django.db.models import Q
 from .forms import CoordinadorEdicionForm, PracticanteEdicionForm, AreaForm, CoordinadorForm, PracticanteForm, ConfiguracionForm, HorarioForm
 from datetime import datetime, date, time, timedelta
 from django.views.decorators.http import require_POST
@@ -17,6 +18,14 @@ from django.db.models import Max, F, ExpressionWrapper, DurationField
 from collections import defaultdict
 from django.template.loader import render_to_string
 from weasyprint import HTML
+import qrcode
+import base64
+import requests
+from io import BytesIO
+from datetime import datetime
+from django.core.cache import cache
+import pytz
+import secrets
 
 def es_coordinador(user):
     return user.rol == "COORDINADOR" and hasattr(user, "coordinador")
@@ -27,6 +36,7 @@ def es_practicante(user):
 # LOGIN
 def login_view(request):
     error = None
+    next_url = request.GET.get('next')  # ← Capturamos el parámetro "next"
 
     if request.method == 'POST':
         username = request.POST.get('username')
@@ -38,23 +48,27 @@ def login_view(request):
             if user.is_active:
                 login(request, user)
 
+                # 🔁 Si hay una URL "next", redirigimos allí
+                if next_url:
+                    return redirect(next_url)
+
                 # Redirigir según el rol
                 if user.rol == "COORDINADOR":
                     if hasattr(user, "coordinador"):
-                        if user.coordinador.nivel_acceso == "ADMIN":
-                            return redirect('home_admin')
-                        elif user.coordinador.nivel_acceso == "SUPERVISOR":
+                        if user.coordinador.nivel_acceso in ["ADMIN", "SUPERVISOR"]:
                             return redirect('home_admin')
                 elif user.rol == "PRACTICANTE":
                     return redirect('home_practicante')
 
                 return redirect('home_admin')
+
             else:
                 error = "Tu cuenta está desactivada."
         else:
             error = "Usuario o contraseña incorrectos."
 
-    return render(request, 'core/login.html', {'error': error})
+    # Enviamos 'next' también al template por si se necesita en el form action
+    return render(request, 'core/login.html', {'error': error, 'next': next_url})
 
 # LOGOUT
 def logout_view(request):
@@ -363,6 +377,7 @@ def configuracion_practicante(request):
 
     return render(request, 'core/configuracion_practicante.html', {'form': form})
 
+#----------HORARIOS-----------------------
 @login_required
 @user_passes_test(es_coordinador)
 def gestion_horarios(request):
@@ -939,3 +954,350 @@ def eliminar_horario(request, id):
         horario.delete()
         return JsonResponse({'ok': True})
     return JsonResponse({'ok': False})
+
+#----------ASISTENCIA-----------------------
+DIA_SEMANA_MAP = {
+    'MONDAY': 'LUNES',
+    'TUESDAY': 'MARTES',
+    'WEDNESDAY': 'MIÉRCOLES',
+    'THURSDAY': 'JUEVES',
+    'FRIDAY': 'VIERNES',
+    'SATURDAY': 'SÁBADO',
+    'SUNDAY': 'DOMINGO',
+}
+
+def obtener_hora_peru():
+    """Devuelve la fecha y hora actual en Perú (timezone America/Lima)."""
+    lima = pytz.timezone('America/Lima')
+    return datetime.now(lima)
+
+def generate_token(length=16):
+    """Genera un token aleatorio seguro en hexadecimal."""
+    return secrets.token_hex(length)
+
+def agregar_asistencia(practicante, horario, fecha_hora, ubicacion):
+    """
+    Guarda la asistencia en la base de datos.
+    Detecta si ya se marcó una entrada hoy: la primera es ENTRADA, la siguiente SALIDA.
+    """
+    # Buscar si ya existe una asistencia registrada hoy
+    asistencias_hoy = m.Asistencia.objects.filter(
+        practicante=practicante,
+        fecha_hora__date=fecha_hora.date()
+    ).order_by('fecha_hora')
+
+    # Determinar tipo (sin campo en modelo, solo para lógica interna)
+    if asistencias_hoy.exists():
+        tipo = 'SALIDA'
+    else:
+        tipo = 'ENTRADA'
+
+    # Crear el registro
+    m.Asistencia.objects.create(
+        practicante=practicante,
+        horario=horario,
+        fecha_hora=fecha_hora,
+        ubicacion=ubicacion
+    )
+
+    return tipo
+
+def obtener_direccion_nominatim(lat, lon):
+    """Convierte lat/lon en dirección legible usando Nominatim (OpenStreetMap)."""
+    url = f"https://nominatim.openstreetmap.org/reverse?format=json&lat={lat}&lon={lon}"
+    headers = {'User-Agent': 'GestionTalentoHumano/1.0 (proyectos77general@gmail.com)'}
+    response = requests.get(url, headers=headers)
+    if response.status_code == 200:
+        data = response.json()
+        return data.get('display_name', 'Dirección no encontrada')
+    return "Error en la consulta"
+
+@login_required
+@user_passes_test(es_coordinador)
+def detalle_asistencias(request):
+    """
+    Vista para mostrar el detalle de asistencias por día.
+    Permite filtrar por fecha, mes y nombre.
+    Separa entradas y salidas.
+    """
+    filtro_fecha = request.GET.get('fecha', '')
+    filtro_mes = request.GET.get('mes', '')
+    filtro_nombre = request.GET.get('nombre', '')
+
+    asistencias_qs = m.Asistencia.objects.select_related('practicante__usuario', 'horario')
+
+    # === FILTROS ===
+    if filtro_fecha:
+        asistencias_qs = asistencias_qs.filter(fecha_hora__date=filtro_fecha)
+    elif filtro_mes:
+        año, mes = filtro_mes.split('-')
+        asistencias_qs = asistencias_qs.filter(fecha_hora__year=año, fecha_hora__month=mes)
+
+    if filtro_nombre:
+        asistencias_qs = asistencias_qs.filter(
+            Q(practicante__usuario__nombre__icontains=filtro_nombre)
+            | Q(practicante__usuario__apellido__icontains=filtro_nombre)
+            | Q(practicante__usuario__username__icontains=filtro_nombre)
+        )
+
+    # === MAPA DE ESTADOS ===
+    estado_map = {
+        "PRESENTE": "Puntual",
+        "TARDANZA": "Tardanza",
+        "SALIDA_ANTICIPADA": "Salida anticipada",
+        "AUSENTE": "Ausente",
+    }
+
+    # === LISTAS DE ENTRADA Y SALIDA ===
+    asistencias_entrada = []
+    asistencias_salida = []
+
+    for a in asistencias_qs:
+        estado = estado_map.get(a.estado_asistencia, "No registrada")
+        color_ubicacion = (
+            'success' if estado in ['Puntual', 'Correcto'] else
+            'warning' if estado == 'Tardanza' else
+            'danger'
+        )
+
+        item = {
+            'practicante': a.practicante,
+            'fecha_hora': a.fecha_hora,
+            'horario': a.horario,
+            'ubicacion': a.ubicacion,
+            'estado_asistencia': a.estado_asistencia,
+            'estado': estado,
+            'color_ubicacion': color_ubicacion,
+        }
+
+        # Determinar tipo real en base al orden del día (sin depender de la hora)
+        asistencias_dia = m.Asistencia.objects.filter(
+            practicante=a.practicante,
+            fecha_hora__date=a.fecha_hora.date()
+        ).order_by('fecha_hora')
+
+        # Si es la primera del día → entrada; si no → salida
+        if asistencias_dia.first().id == a.id:
+            tipo = 'ENTRADA'
+        else:
+            tipo = 'SALIDA'
+
+        if tipo == 'ENTRADA':
+            asistencias_entrada.append(item)
+        else:
+            asistencias_salida.append(item)
+
+    context = {
+        'asistencias_entrada': asistencias_entrada,
+        'asistencias_salida': asistencias_salida,
+        'filtro_fecha': filtro_fecha,
+        'filtro_mes': filtro_mes,
+        'filtro_nombre': filtro_nombre,
+    }
+
+    return render(request, 'core/gestion_asistencias.html', context)
+
+def get_public_url(request):
+    host = request.get_host()
+    scheme = 'https' if request.is_secure() else 'http'
+
+    # Si está en Cloud Shell (host contiene 127.0.0.1 o localhost)
+    if '127.0.0.1' in host or 'localhost' in host:
+        # ✅ Usa tu dominio real de Cloud Shell
+        return "https://8080-cs-837855331998-default.cs-us-east1-vpcf.cloudshell.dev"
+
+    # Caso normal (entorno local o despliegue)
+    return f"{scheme}://{host}"
+
+@login_required
+@user_passes_test(es_practicante)
+def asistencia(request):
+    usuario = request.user
+    practicante = usuario.practicante
+    fecha_hora = obtener_hora_peru()
+    mensaje = None
+
+    # Día actual según el modelo
+    dia_hoy = DIA_SEMANA_MAP[fecha_hora.strftime('%A').upper()]
+
+    # Horario aprobado del día
+    horario_ja = practicante.horarios.filter(
+        estado='APROBADO',
+        tipo_horario__nombre_tipo='JA',
+        dia=dia_hoy
+    ).first()
+
+    tiene_horario = horario_ja is not None
+    qr_img = None
+    url_registro = None
+
+    # Registro de asistencia manual (POST)
+    if request.method == 'POST':
+        if not tiene_horario:
+            mensaje = "No puedes registrar asistencia porque no tienes un horario registrado."
+        else:
+            ubicacion = request.POST.get('ubicacion', 'No proporcionada')
+            agregar_asistencia(practicante, horario_ja, fecha_hora, ubicacion)
+            mensaje = "Asistencia registrada con éxito."
+
+    # Si tiene horario, generar QR dinámico
+    if tiene_horario:
+        nuevo_token = generate_token()
+        cache.set(f"qr_token:{nuevo_token}", True, timeout=300)  # 5 minutos
+
+        base_url = get_public_url(request)
+        url_registro = f"{base_url}/asistencia/registrar_asistencia/?token={nuevo_token}"
+
+        qr = qrcode.make(url_registro)
+        buffer = BytesIO()
+        qr.save(buffer, format='PNG')
+        qr_img = base64.b64encode(buffer.getvalue()).decode()
+
+    context = {
+        'usuario': usuario,
+        'fecha_hora': fecha_hora,
+        'mensaje': mensaje,
+        'tiene_horario': tiene_horario,
+        'qr_img': qr_img,
+        'url_registro': url_registro,
+    }
+
+    return render(request, 'core/asistencia.html', context)
+    
+@login_required
+@user_passes_test(es_practicante)
+def registrar_asistencia(request):
+    token = request.GET.get('token') or request.POST.get('token')
+    if not token or not cache.get(f"qr_token:{token}"):
+        messages.error(request, "Token inválido o expirado.")
+        return redirect('asistencia')
+
+    usuario = request.user
+    practicante = usuario.practicante
+    fecha_hora = obtener_hora_peru()
+    dia_hoy = DIA_SEMANA_MAP[fecha_hora.strftime('%A').upper()]
+
+    horario_ja = practicante.horarios.filter(
+        estado='APROBADO',
+        tipo_horario__nombre_tipo='JA',
+        dia=dia_hoy
+    ).first()
+
+    if not horario_ja:
+        messages.error(request, "No hay horario JA aprobado para hoy.")
+        return redirect('asistencia')
+
+    if request.method == 'POST':
+        lat_lon = request.POST.get('ubicacion', '')
+        if lat_lon and ',' in lat_lon:
+            lat, lon = lat_lon.split(',')
+            direccion = obtener_direccion_nominatim(lat.strip(), lon.strip())
+        else:
+            direccion = "Ubicación no proporcionada"
+
+        agregar_asistencia(practicante, horario_ja, fecha_hora, direccion)
+        cache.delete(f"qr_token:{token}")
+
+        return render(request, 'core/registro_exitoso.html', {
+            'mensaje': "Asistencia registrada con éxito.",
+            'usuario': usuario.username,
+            'nombre': f"{usuario.nombre} {usuario.apellido}",
+            'correo': usuario.correo,
+            'fecha_hora': fecha_hora,
+            'direccion': direccion,
+        })
+
+    return render(request, 'core/registrar_asistencia.html', {
+        'usuario': usuario.username,
+        'nombre': f"{usuario.nombre} {usuario.apellido}",
+        'correo': usuario.correo,
+        'fecha_hora': fecha_hora,
+        'token': token,
+        'ubicacion': '',
+    })
+
+@login_required
+@user_passes_test(es_practicante)
+def asistencias_por_dia(request):
+    """
+    Vista del practicante: historial de asistencias (entradas y salidas)
+    con filtros por día o mes.
+    """
+    usuario = request.user
+    practicante = usuario.practicante
+
+    filtro_fecha = request.GET.get('fecha', '')
+    filtro_mes = request.GET.get('mes', '')
+
+    # Consulta base
+    asistencias_qs = (
+        m.Asistencia.objects.filter(practicante=practicante)
+        .select_related('horario')
+        .order_by('fecha_hora')  # orden ascendente para evaluar correctamente
+    )
+
+    # --- FILTRO POR DÍA ---
+    if filtro_fecha:
+        try:
+            asistencias_qs = asistencias_qs.filter(fecha_hora__date=filtro_fecha)
+        except ValueError:
+            pass
+
+    # --- FILTRO POR MES ---
+    elif filtro_mes:
+        try:
+            año, mes = filtro_mes.split('-')
+            asistencias_qs = asistencias_qs.filter(fecha_hora__year=año, fecha_hora__month=mes)
+        except ValueError:
+            pass
+
+    # --- MAPEO DE ESTADOS ---
+    estado_map = {
+        "PRESENTE": "Puntual",
+        "TARDANZA": "Tardanza",
+        "SALIDA_ANTICIPADA": "Salida anticipada",
+        "AUSENTE": "Ausente",
+        "CORRECTO": "Correcto"
+    }
+
+    asistencias_entrada = []
+    asistencias_salida = []
+
+    # --- CLASIFICAR POR DÍA ---
+    from collections import defaultdict
+    asistencias_por_dia = defaultdict(list)
+
+    for a in asistencias_qs:
+        fecha_str = a.fecha_hora.strftime('%Y-%m-%d')
+        asistencias_por_dia[fecha_str].append(a)
+
+    for fecha, registros in asistencias_por_dia.items():
+        registros = sorted(registros, key=lambda x: x.fecha_hora)
+
+        for idx, a in enumerate(registros):
+            estado = estado_map.get(a.estado_asistencia, "No registrada")
+
+            item = {
+                'fecha': a.fecha_hora.strftime('%Y-%m-%d'),
+                'esperado': (
+                    a.horario.hora_entrada.strftime('%H:%M')
+                    if a.horario and a.horario.hora_entrada else "-"
+                ),
+                'registrado': a.fecha_hora.strftime('%H:%M'),
+                'estado': estado,
+            }
+
+            # Si es el primer registro del día → ENTRADA; el siguiente → SALIDA
+            if idx == 0:
+                asistencias_entrada.append(item)
+            else:
+                asistencias_salida.append(item)
+
+    context = {
+        'asistencias_entrada': asistencias_entrada,
+        'asistencias_salida': asistencias_salida,
+        'filtro_fecha': filtro_fecha,
+        'filtro_mes': filtro_mes,
+    }
+
+    return render(request, 'core/asistencias_por_dia.html', context)
