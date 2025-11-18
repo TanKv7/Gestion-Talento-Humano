@@ -1015,23 +1015,38 @@ def obtener_direccion_nominatim(lat, lon):
 @login_required
 @user_passes_test(es_coordinador)
 def detalle_asistencias(request):
-    """
-    Vista para mostrar el detalle de asistencias por día.
-    Permite filtrar por fecha, mes y nombre.
-    Separa entradas y salidas.
-    """
+
+    user = request.user
+
+    # === FILTRAR ASISTENCIAS SEGÚN EL NIVEL DEL COORDINADOR ===
+    if user.coordinador.nivel_acceso == "ADMIN":
+        asistencias_qs = m.Asistencia.objects.select_related(
+            'practicante__usuario',
+            'horario'
+        )
+    else:
+        asistencias_qs = m.Asistencia.objects.select_related(
+            'practicante__usuario',
+            'horario'
+        ).filter(
+            practicante__area__isnull=False,
+            practicante__area__creado_por=user.coordinador
+        )
+
+    # === FILTROS ===
     filtro_fecha = request.GET.get('fecha', '')
     filtro_mes = request.GET.get('mes', '')
     filtro_nombre = request.GET.get('nombre', '')
 
-    asistencias_qs = m.Asistencia.objects.select_related('practicante__usuario', 'horario')
-
-    # === FILTROS ===
     if filtro_fecha:
         asistencias_qs = asistencias_qs.filter(fecha_hora__date=filtro_fecha)
+
     elif filtro_mes:
         año, mes = filtro_mes.split('-')
-        asistencias_qs = asistencias_qs.filter(fecha_hora__year=año, fecha_hora__month=mes)
+        asistencias_qs = asistencias_qs.filter(
+            fecha_hora__year=año,
+            fecha_hora__month=mes
+        )
 
     if filtro_nombre:
         asistencias_qs = asistencias_qs.filter(
@@ -1048,7 +1063,6 @@ def detalle_asistencias(request):
         "AUSENTE": "Ausente",
     }
 
-    # === LISTAS DE ENTRADA Y SALIDA ===
     asistencias_entrada = []
     asistencias_salida = []
 
@@ -1070,19 +1084,14 @@ def detalle_asistencias(request):
             'color_ubicacion': color_ubicacion,
         }
 
-        # Determinar tipo real en base al orden del día (sin depender de la hora)
         asistencias_dia = m.Asistencia.objects.filter(
             practicante=a.practicante,
             fecha_hora__date=a.fecha_hora.date()
         ).order_by('fecha_hora')
 
-        # Si es la primera del día → entrada; si no → salida
-        if asistencias_dia.first().id == a.id:
-            tipo = 'ENTRADA'
-        else:
-            tipo = 'SALIDA'
+        primera = asistencias_dia.first()
 
-        if tipo == 'ENTRADA':
+        if primera is None or primera.id == a.id:
             asistencias_entrada.append(item)
         else:
             asistencias_salida.append(item)
