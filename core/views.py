@@ -381,42 +381,76 @@ def configuracion_practicante(request):
 @login_required
 @user_passes_test(es_coordinador)
 def gestion_horarios(request):
-    # PENDIENTES: bloques con estado PENDIENTE de practicantes que enviaron
+
+    user = request.user
+    coord = user.coordinador
+
+    # === FILTRO BASE SEGÚN NIVEL ===
+    if coord.nivel_acceso == "ADMIN":
+        filtro_practicantes = m.Practicante.objects.all()
+    else:
+        filtro_practicantes = m.Practicante.objects.filter(
+            area__isnull=False,
+            area__creado_por=coord
+        )
+
+    # ---------------------------------------------------------------------
+    # PENDIENTES
     horarios_pendientes = m.Horario.objects.filter(
         estado='PENDIENTE',
-        practicante__horario_enviado=True
-    ).select_related('practicante', 'practicante__usuario')
+        practicante__horario_enviado=True,
+        practicante__in=filtro_practicantes
+    ).select_related(
+        'practicante', 
+        'practicante__usuario'
+    )
 
     horarios_pendientes_por_practicante = {}
     for h in horarios_pendientes:
         horarios_pendientes_por_practicante.setdefault(h.practicante, []).append(h)
 
+    # ---------------------------------------------------------------------
     # APROBADOS
     horarios_aprobados = m.Horario.objects.filter(
-        estado='APROBADO'
-    ).select_related('practicante', 'practicante__usuario')
+        estado='APROBADO',
+        practicante__in=filtro_practicantes
+    ).select_related(
+        'practicante',
+        'practicante__usuario'
+    )
 
     horarios_aprobados_por_practicante = {}
     for h in horarios_aprobados:
         horarios_aprobados_por_practicante.setdefault(h.practicante, []).append(h)
 
-    # DESAPROBADOS
-    horarios_desaprobados = m.Horario.objects.filter(estado='RECHAZADO').select_related('practicante', 'practicante__usuario')
+    # ---------------------------------------------------------------------
+    # RECHAZADOS
+    horarios_desaprobados = m.Horario.objects.filter(
+        estado='RECHAZADO',
+        practicante__in=filtro_practicantes
+    ).select_related(
+        'practicante',
+        'practicante__usuario'
+    )
 
     horarios_desaprobados_por_practicante = {}
     for h in horarios_desaprobados:
         horarios_desaprobados_por_practicante.setdefault(h.practicante, []).append(h)
 
-    # Practicantes sin enviar
-    practicantes_sin_enviar = m.Practicante.objects.filter(
+    # ---------------------------------------------------------------------
+    # PRACTICANTES SIN ENVIAR (solo los del coordinador)
+    practicantes_sin_enviar = filtro_practicantes.filter(
         horarios__isnull=False,
         horario_enviado=False
     ).distinct()
 
-    # Practicantes sin ningún bloque
-    practicantes_sin_horario = m.Practicante.objects.filter(
+    # ---------------------------------------------------------------------
+    # PRACTICANTES SIN NINGÚN BLOQUE
+    practicantes_sin_horario = filtro_practicantes.filter(
         horarios__isnull=True
     )
+
+    # ---------------------------------------------------------------------
 
     context = {
         'horarios_pendientes_por_practicante': horarios_pendientes_por_practicante,
@@ -534,7 +568,10 @@ def hora_to_time(hora_str):
 @login_required
 @user_passes_test(es_coordinador)
 def horario_general(request):
-    # Días y celdas de hora de la tabla
+
+    user = request.user
+    coord = user.coordinador
+
     dias_semana = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
     horas = [
         "07:00 a 08:00","08:00 a 09:00","09:00 a 10:00","10:00 a 11:00",
@@ -543,28 +580,56 @@ def horario_general(request):
         "19:00 a 20:00","20:00 a 21:00","21:00 a 22:00"
     ]
 
-    # Traer horarios tipo JA
+    # ==========================================================
+    #   🔥 FILTRO BASE SEGÚN NIVEL DE ACCESO DEL COORDINADOR
+    # ==========================================================
+    if coord.nivel_acceso == "ADMIN":
+        filtro_practicantes = m.Practicante.objects.all()
+    else:
+        filtro_practicantes = m.Practicante.objects.filter(
+            area__isnull=False,
+            area__creado_por=coord
+        )
+        
+    # ==========================================================
+    #   🔥 SOLO HORARIOS APROBADOS + SOLO DE PRACTICANTES AUTORIZADOS
+    # ==========================================================
     horarios = (
         m.Horario.objects
-        .filter(tipo_horario__nombre_tipo="JA", estado="APROBADO")  # ✅ Solo aprobados
+        .filter(
+            tipo_horario__nombre_tipo="JA",
+            estado="APROBADO",
+            practicante__in=filtro_practicantes
+        )
         .select_related("practicante__usuario", "practicante__area")
     )
+
     tabla = defaultdict(lambda: defaultdict(list))
 
-    # Colores dinámicos para áreas
+    # ==========================================================
+    #   COLORES PARA ÁREAS (SOLO ÁREAS DEL COORDINADOR)
+    # ==========================================================
     colores = ["#007bff", "#dc3545", "#28a745", "#ffc107", "#6f42c1"]
     areas_dict = {}
     areas_list = []
-    for idx, area in enumerate(m.Area.objects.all()):
+
+    if coord.nivel_acceso == "ADMIN":
+        areas_iter = m.Area.objects.all()
+    else:
+        areas_iter = m.Area.objects.filter(creado_por=coord)
+
+    for idx, area in enumerate(areas_iter):
         color = colores[idx % len(colores)]
         areas_dict[area.nombre] = {"color": color}
         areas_list.append({"nombre": area.nombre, "color": color})
 
-    # Llenar la tabla mapeando los horarios a las celdas que se superponen
+    # ==========================================================
+    #   MAPEO DE HORARIOS A LA TABLA
+    # ==========================================================
     for h in horarios:
-        practicante_obj = h.practicante
-        usuario_obj = practicante_obj.usuario  
-        nombre_completo = f"{usuario_obj.nombre} {usuario_obj.apellido}"
+        p = h.practicante
+        u = p.usuario  
+        nombre_completo = f"{u.nombre} {u.apellido}"
         dia = h.dia.capitalize()
 
         for hora_rango in horas:
@@ -575,8 +640,9 @@ def horario_general(request):
             if (h.hora_entrada < fin and h.hora_salida > inicio):
                 tabla[dia][hora_rango].append(nombre_completo)
 
-        if practicante_obj.area:
-            areas_dict[nombre_completo] = {"color": areas_dict[practicante_obj.area.nombre]["color"]}
+        # Color basado en su área
+        if p.area and p.area.nombre in areas_dict:
+            areas_dict[nombre_completo] = {"color": areas_dict[p.area.nombre]["color"]}
         else:
             areas_dict[nombre_completo] = {"color": "#6c757d"}
 
@@ -593,6 +659,10 @@ def horario_general(request):
 @login_required
 @user_passes_test(es_coordinador)
 def horario_general_pdf(request):
+
+    user = request.user
+    coord = user.coordinador
+
     # Días y celdas de hora de la tabla
     dias_semana = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
     horas = [
@@ -602,28 +672,56 @@ def horario_general_pdf(request):
         "19:00 a 20:00","20:00 a 21:00","21:00 a 22:00"
     ]
 
-    # Traer horarios tipo JA
+    # ==========================================================
+    #   FILTRAR PRACTICANTES SEGÚN NIVEL DE ACCESO
+    # ==========================================================
+    if coord.nivel_acceso == "ADMIN":
+        filtro_practicantes = m.Practicante.objects.all()
+    else:
+        filtro_practicantes = m.Practicante.objects.filter(
+            area__isnull=False,
+            area__creado_por=coord
+        )
+
+    # ==========================================================
+    #   HORARIOS APROBADOS, SOLO DE PRACTICANTES PERMITIDOS
+    # ==========================================================
     horarios = (
         m.Horario.objects
-        .filter(tipo_horario__nombre_tipo="JA", estado="APROBADO")  # ✅ Solo aprobados
+        .filter(
+            tipo_horario__nombre_tipo="JA",
+            estado="APROBADO",
+            practicante__in=filtro_practicantes
+        )
         .select_related("practicante__usuario", "practicante__area")
     )
+
     tabla = defaultdict(lambda: defaultdict(list))
 
-    # Colores dinámicos para áreas
+    # ==========================================================
+    #   COLORES PARA ÁREAS (solo áreas del coordinador)
+    # ==========================================================
     colores = ["#007bff", "#dc3545", "#28a745", "#ffc107", "#6f42c1"]
     areas_dict = {}
     areas_list = []
-    for idx, area in enumerate(m.Area.objects.all()):
+
+    if coord.nivel_acceso == "ADMIN":
+        areas_iter = m.Area.objects.all()
+    else:
+        areas_iter = m.Area.objects.filter(creado_por=coord)
+
+    for idx, area in enumerate(areas_iter):
         color = colores[idx % len(colores)]
         areas_dict[area.nombre] = {"color": color}
         areas_list.append({"nombre": area.nombre, "color": color})
 
-    # Llenar la tabla mapeando los horarios a las celdas que se superponen
+    # ==========================================================
+    #   MAPEO DE HORARIOS A LA TABLA
+    # ==========================================================
     for h in horarios:
-        practicante_obj = h.practicante
-        usuario_obj = practicante_obj.usuario  # ✅ Usuario real
-        nombre_completo = f"{usuario_obj.nombre} {usuario_obj.apellido}"
+        p = h.practicante
+        u = p.usuario  
+        nombre_completo = f"{u.nombre} {u.apellido}"
         dia = h.dia.capitalize()
 
         for hora_rango in horas:
@@ -634,13 +732,13 @@ def horario_general_pdf(request):
             if (h.hora_entrada < fin and h.hora_salida > inicio):
                 tabla[dia][hora_rango].append(nombre_completo)
 
-        if practicante_obj.area:
-            areas_dict[nombre_completo] = {"color": areas_dict[practicante_obj.area.nombre]["color"]}
+        # Color por área
+        if p.area and p.area.nombre in areas_dict:
+            areas_dict[nombre_completo] = {"color": areas_dict[p.area.nombre]["color"]}
         else:
             areas_dict[nombre_completo] = {"color": "#6c757d"}
 
-
-    # Renderizar el template a HTML
+    # Render Template HTML
     html_string = render_to_string(
         "core/horario_general.html",
         {
@@ -649,14 +747,13 @@ def horario_general_pdf(request):
             "tabla": tabla,
             "areas": areas_dict,
             "areas_list": areas_list,
-            "pdf": True 
+            "pdf": True  
         }
     )
 
-    # Generar PDF con WeasyPrint
+    # Generar PDF
     pdf_file = HTML(string=html_string, base_url=request.build_absolute_uri()).write_pdf()
 
-    # Responder con PDF
     response = HttpResponse(pdf_file, content_type='application/pdf')
     response['Content-Disposition'] = 'inline; filename="horario_general.pdf"'
     return response
