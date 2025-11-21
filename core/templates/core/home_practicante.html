@@ -1,174 +1,315 @@
 {% extends 'core/base_practicante.html' %}
 
+{% load my_filters %} 
+
 {% block title %}Inicio | Practicante{% endblock %}
-{% block active_inicio %}active{% endblock %}
 
 {% block extra_css %}
 <style>
-    .card {
-        border: none; border-radius: 8px;
-        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.08);
-    }
-    .card-title {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding-right: 0.25rem;
-    }
-    .card-title h5 { margin: 0; }
-    .card-title span { font-size: 1.8rem; font-weight: bold; }
-    .chart-container, .proporcion-container {
-        width: 100%; height: 300px;
-    }
-    .alert-custom { margin-bottom: 1.5rem; }
-    .stat-number {
-        font-size: 1.3rem; 
-        font-weight: bold;
-    }
+.container-main {
+    width: 96%; 
+    margin: 0 auto; 
+    padding: 20px 0;
+}
+
+/* Cards */
+.card {
+    border-radius: 0.75rem;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.08);
+    border: none;
+    transition: transform .15s ease;
+}
+.card:hover { transform: translateY(-4px); }
+
+.card-header {
+    background-color: #4069F5 !important;
+    color: #fff;
+    font-weight: 600;
+}
+
+/* Estadísticas */
+.stat-card {
+    padding: 18px;
+    text-align: center;
+    border-radius: 0.65rem;
+    min-height: 110px;
+}
+.stat-title { color: #374151; }
+.stat-value {
+    font-size: 1.6rem;
+    font-weight: 500 !important; /* semi-negrita */
+    margin-top: 6px;
+}
+
+/* Colores */
+.stat-green { background: linear-gradient(180deg,#e6f7ea,#d6f5db); color:#0f7a12; }
+.stat-yellow { background: linear-gradient(180deg,#fff7e6,#fff2c7); color:#b88600; }
+.stat-red   { background: linear-gradient(180deg,#ffecec,#ffd6d6); color:#a00; }
+.stat-blue  { background: linear-gradient(180deg,#eaf0ff,#dde6ff); color:#163ea8; }
+
+.section-title {
+    margin-top: 28px;
+    margin-bottom: 12px;
+    font-weight: 700;
+    color: #1f2937;
+}
+
+.chart-card .card-body {
+    min-height: 320px;
+}
+
+.table-hover tbody tr:hover {
+    background-color: rgba(0, 123, 255, 0.05);
+}
 </style>
 {% endblock %}
 
 {% block content %}
-<div class="container mt-5">
-    <div class="content-header text-center">
-        <!-- ✅ Se muestra el nombre y apellido directamente del usuario autenticado -->
-        <h1>Bienvenido, {{ usuario.nombre }} {{ usuario.apellido }}</h1>
-        <p class="lead">Visualiza tu progreso de asistencia.</p>
+<div class="container-main">
+
+    <!-- Header -->
+    <div class="d-flex justify-content-center align-items-center mb-3">
+        <div>
+            <h1 class="h3 mb-0 text-center">Bienvenido, {{ usuario.nombre }} {{ usuario.apellido }}</h1>
+            <p class="text-muted mb-0 text-center">Visualiza tu progreso de asistencia.</p>
+        </div>
     </div>
 
-    {% if total_asistencias or tardanzas or faltas %}
-        <form method="get" class="mb-4 text-center">
-            <label for="mes" class="form-label fw-semibold">Filtrar por mes:</label>
-            <input type="month" id="mes" name="mes" value="{{ mes_actual }}" class="form-control d-inline-block w-auto mx-2">
-            <button type="submit" class="btn btn-outline-primary">Aplicar</button>
-        </form>
-
-        {% if tardanzas > 3 %}
-        <div class="alert alert-warning text-center alert-custom">
-            <i class="fas fa-exclamation-triangle"></i> Has tenido varias tardanzas este mes. ¡Intenta mejorar!
+    <!-- Filtro -->
+    <form method="get" class="mb-4 p-3 bg-light rounded shadow-sm d-flex flex-wrap align-items-center gap-2">
+        <label class="fw-semibold mb-0">Filtrar por mes:</label>
+        <input type="month" name="mes" value="{{ mes_actual }}" class="form-control d-inline-block w-auto">
+        <button type="submit" class="btn btn-outline-primary">Aplicar</button>
+        <a href="{% url 'home_practicante' %}" class="btn btn-outline-secondary">Refrescar</a>
+        <div class="ms-auto text-muted">Mes seleccionado:
+            <strong>{{ mes_actual|default:"Sin datos" }}</strong>
         </div>
-        {% endif %}
+    </form>
 
-        <section class="content">
-            <div class="container-fluid">
-                <div class="row justify-content-center">
-                    <div class="col-md-3 mb-4">
-                        <div class="card bg-success bg-opacity-25 text-success">
-                            <div class="card-body">
-                                <div class="card-title">
-                                    <h5><i class="fas fa-check-circle me-2"></i> Asistencias completas</h5>
-                                    <span class="stat-number">{{ total_asistencias }}</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="col-md-3 mb-4">
-                        <div class="card bg-danger bg-opacity-25 text-danger">
-                            <div class="card-body">
-                                <div class="card-title">
-                                    <h5><i class="fas fa-sign-out-alt me-2"></i> Salidas antes de horario</h5>
-                                    <span class="stat-number">{{ salidas_anticipadas }}</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="col-md-3 mb-4">
-                        <div class="card bg-warning bg-opacity-25 text-warning">
-                            <div class="card-body">
-                                <div class="card-title">
-                                    <h5><i class="fas fa-clock me-2"></i> Tardanzas</h5>
-                                    <span class="stat-number">{{ tardanzas }}</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="col-md-3 mb-4">
-                        <div class="card bg-info bg-opacity-25 text-info">
-                            <div class="card-body">
-                                <div class="card-title">
-                                    <h5><i class="fas fa-percentage me-2"></i> Puntualidad</h5>
-                                    <span class="stat-number">{{ puntualidad }}%</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="row">
-                    <div class="col-md-8 mb-4">
-                        <div class="card">
-                            <div class="card-body">
-                                <h5 class="card-title">Asistencia por Día</h5>
-                                <div class="chart-container">
-                                    <canvas id="asistenciaChart"></canvas>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="col-md-4 mb-4">
-                        <div class="card">
-                            <div class="card-body">
-                                <h5 class="card-title">Proporción Asistencias/Tardanzas</h5>
-                                <div class="proporcion-container">
-                                    <canvas id="proporcionChart"></canvas>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </section>
-    {% else %}
-        <!-- ✅ Si no hay registros, muestra el mensaje de “sin datos” -->
-        <div class="d-flex justify-content-center align-items-center mt-5">
-            <div class="text-center p-5 bg-light border rounded shadow-sm" style="max-width: 500px; width: 100%;">
-                <i class="fas fa-calendar-times fa-3x text-primary mb-3"></i>
-                <h4 class="fw-semibold text-secondary">Sin registros encontrados</h4>
-                <p class="text-muted mb-0">Aún no se han registrado asistencias.</p>
+    <!-- Sección Asistencia -->
+    <h4 class="section-title">Mi Asistencia</h4>
+    <div class="row g-3 mb-3">
+        <div class="col-lg-2 col-md-6">
+            <div class="stat-card stat-green">
+                <div class="stat-title">Asistencias</div>
+                <div class="stat-value">{{ total_asistencias|default:"0" }}</div>
             </div>
         </div>
+        <div class="col-lg-2 col-md-6">
+            <div class="stat-card stat-yellow">
+                <div class="stat-title">Tardanzas</div>
+                <div class="stat-value">{{ tardanzas|default:"0" }}</div>
+            </div>
+        </div>
+        <div class="col-lg-2 col-md-6">
+            <div class="stat-card stat-red">
+                <div class="stat-title">Faltas</div>
+                <div class="stat-value">{{ faltas|default:"0" }}</div>
+            </div>
+        </div>
+        <div class="col-lg-2 col-md-6">
+            <div class="stat-card stat-blue">
+                <div class="stat-title">Salidas anticipadas</div>
+                <div class="stat-value">{{ salidas_anticipadas|default:"0" }}</div>
+            </div>
+        </div>
+
+        <!-- Card Horas JA -->
+        <div class="col-lg-3 col-md-6">
+            <div class="stat-card stat-blue">
+                <div class="stat-title">Horas JA acumuladas</div>
+                <div class="stat-value">{{ horas_semanales|default:"0" }} h</div>
+                <small class="text-muted">Cumplimiento: {{ cumplimiento_horas|default:"0" }}%</small>
+            </div>
+        </div>
+    </div>
+
+    <!-- Puntualidad -->
+    <div class="card mb-4">
+        <div class="card-body d-flex justify-content-between align-items-center">
+            <div>
+                <h6 class="mb-0">Puntualidad</h6>
+                <small class="text-muted">Este mes</small>
+            </div>
+            <div class="fs-3 fw-bold">{{ puntualidad|default:"0" }}%</div>
+        </div>
+    </div>
+
+    <!-- Gráfico: Asistencia por día -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card chart-card">
+                <div class="card-header">Asistencia por día</div>
+                <div class="card-body">
+                    {% if labels_asistencia and labels_asistencia|length > 0 %}
+                        <canvas id="asistenciaDiaChart"></canvas>
+                    {% else %}
+                        <div class="text-center text-muted mt-4">Sin datos disponibles</div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Sección Capacitaciones -->
+    <h4 class="section-title">Capacitaciones</h4>
+    <div class="row g-3 mb-4">
+        <div class="col-lg-4 col-md-6">
+            <div class="card text-center">
+                <div class="card-body">
+                    <div class="text-muted">Inscritas</div>
+                    <div class="h4">{{ total_capacitaciones|default:"0" }}</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-4 col-md-6">
+            <div class="card text-center">
+                <div class="card-body">
+                    <div class="text-muted">Asistidas</div>
+                    <div class="h4">{{ capacitaciones_asistidas|default:"0" }}</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-4 col-md-6">
+            <div class="card text-center">
+                <div class="card-body">
+                    <div class="text-muted">Faltas</div>
+                    <div class="h4">{{ faltas_capacitaciones|default:"0" }}</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Pie: Participación en capacitaciones -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">Participación en capacitaciones</div>
+                <div class="card-body">
+                    <canvas id="capacitacionesPie"></canvas>
+                    {% if total_capacitaciones == 0 and capacitaciones_asistidas == 0 and faltas_capacitaciones == 0 %}
+                        <div class="text-center text-muted mt-3">Sin datos disponibles</div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tabla de detalle de capacitaciones -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-body p-0">
+                    {% if capacitaciones_visibles %}
+                    <div class="table-responsive">
+                        <table class="table mb-0 table-hover">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Título</th>
+                                    <th>Modalidad</th>
+                                    <th>Fecha</th>
+                                    <th>Hora</th>
+                                    <th>Asistencia</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for cap in capacitaciones_visibles %}
+                                <tr>
+                                    <td>{{ cap.titulo }}</td>
+                                    <td>{{ cap.modalidad }}</td>
+                                    <td>{{ cap.fecha|date:"d/m/Y" }}</td>
+                                    <td>{{ cap.hora|time:"H:i" }}</td>
+                                    <td>
+                                        {% with asist=asistencias_cap_dict|get_item:cap.id %}
+                                            {% if asist %}
+                                                {% if asist.presente %}
+                                                    <span class="badge bg-success">Asistió</span>
+                                                {% else %}
+                                                    <span class="badge bg-danger">Faltó</span>
+                                                {% endif %}
+                                            {% else %}
+                                                <span class="badge bg-secondary">Sin registro</span>
+                                            {% endif %}
+                                        {% endwith %}
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                        <div class="text-center text-muted p-3">No hay capacitaciones registradas.</div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Alerta -->
+    {% if tiene_problemas_cap %}
+    <div class="alert alert-warning mt-4">
+        <strong>Atención:</strong> Se detectaron irregularidades en tus capacitaciones.
+    </div>
     {% endif %}
+
 </div>
 {% endblock %}
 
 {% block extra_js %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
-    // Gráfico de barras: Asistencia por día
-    const ctxAsistencia = document.getElementById('asistenciaChart');
-    if (ctxAsistencia) {
-        new Chart(ctxAsistencia.getContext('2d'), {
-            type: 'bar',
-            data: {
-                labels: {{ labels_asistencia|safe }},
-                datasets: [
-                    { label: 'Asistencias', data: {{ data_asistencia|safe }}, backgroundColor: '#0d6efd' },
-                    { label: 'Tardanzas', data: {{ data_tardanzas|safe }}, backgroundColor: '#ffc107' },
-                    { label: 'Faltas', data: {{ data_faltas|safe }}, backgroundColor: '#dc3545' }
-                ]
+/* --- Gráfico asistencia --- */
+{% if labels_asistencia and labels_asistencia|length > 0 %}
+new Chart(document.getElementById('asistenciaDiaChart'), {
+    type: 'line',
+    data: {
+        labels: {{ labels_asistencia|safe }},
+        datasets: [
+            {
+                label: 'Asistencias',
+                data: {{ data_asistencia|safe }},
+                borderColor: '#1b3fbf',
+                backgroundColor: 'rgba(27,63,191,0.08)',
+                fill: true,
+                tension: 0.3
             },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                scales: { y: { beginAtZero: true } }
+            {
+                label: 'Tardanzas',
+                data: {{ data_tardanzas|safe }},
+                borderColor: '#b88600',
+                backgroundColor: 'rgba(184,134,0,0.06)',
+                fill: true,
+                tension: 0.3
+            },
+            {
+                label: 'Faltas',
+                data: {{ data_faltas|safe }},
+                borderColor: '#b10000',
+                backgroundColor: 'rgba(177,0,0,0.06)',
+                fill: true,
+                tension: 0.3
             }
-        });
-    }
+        ]
+    },
+    options: { responsive: true, maintainAspectRatio: false }
+});
+{% endif %}
 
-    // Gráfico de proporción
-    const ctxProporcion = document.getElementById('proporcionChart');
-    if (ctxProporcion) {
-        new Chart(ctxProporcion.getContext('2d'), {
-            type: 'doughnut',
-            data: {
-                labels: ['Asistencias', 'Tardanzas', 'Faltas'],
-                datasets: [{
-                    data: [{{ total_asistencias }}, {{ tardanzas }}, {{ faltas }}],
-                    backgroundColor: ['#0d6efd', '#ffc107', '#dc3545']
-                }]
-            },
-            options: { responsive: true, maintainAspectRatio: false }
-        });
-    }
+/* --- Pie capacitaciones --- */
+new Chart(document.getElementById('capacitacionesPie'), {
+    type: 'pie',
+    data: {
+        labels: ['Inscritas', 'Asistidas', 'Faltas'],
+        datasets: [{
+            data: [
+                {{ total_capacitaciones|default:"0" }},
+                {{ capacitaciones_asistidas|default:"0" }},
+                {{ faltas_capacitaciones|default:"0" }}
+            ],
+            backgroundColor: ['#4069F5', '#198754', '#dc3545']
+        }]
+    },
+    options: { responsive: true, maintainAspectRatio: false }
+});
 </script>
 {% endblock %}

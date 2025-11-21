@@ -1,7 +1,7 @@
 import string, random
 from django import forms
 from django.core.mail import send_mail
-from .models import Usuario, Coordinador, Practicante, Area, Horario, TipoHorario
+from .models import Usuario, Coordinador, Practicante, Area, Horario, TipoHorario, Capacitacion
 
 # Función para generar contraseña segura
 def generar_contrasena_segura(longitud=12):
@@ -466,3 +466,59 @@ class HorarioForm(forms.ModelForm):
             raise forms.ValidationError("La hora de salida debe ser posterior a la hora de entrada.")
 
         return cleaned_data
+
+class CapacitacionForm(forms.ModelForm):
+    publico = forms.ChoiceField(
+        choices=Capacitacion.TIPOS_PUBLICO,
+        widget=forms.RadioSelect,
+        label="Público"
+    )
+
+    area = forms.ModelChoiceField(
+        queryset=Area.objects.none(),  # Se filtrará en la vista
+        required=False,
+        widget=forms.Select(attrs={'class': 'form-control'}),
+        label="Área"
+    )
+
+    practicantes = forms.ModelMultipleChoiceField(
+        queryset=Practicante.objects.none(),  # Se filtrará en la vista
+        required=False,
+        widget=forms.SelectMultiple(attrs={'class': 'form-control'}),
+        label="Practicantes"
+    )
+
+    class Meta:
+        model = Capacitacion
+        fields = [
+            'titulo',
+            'ponente',
+            'modalidad',
+            'lugar',
+            'fecha',
+            'hora',
+            'publico',
+            'area',
+            'practicantes',
+            'descripcion',
+        ]
+        widgets = {
+            'titulo': forms.TextInput(attrs={'class': 'form-control'}),
+            'ponente': forms.TextInput(attrs={'class': 'form-control'}),
+            'modalidad': forms.Select(attrs={'class': 'form-control'}),
+            'lugar': forms.TextInput(attrs={'class': 'form-control'}),
+            'fecha': forms.DateInput(attrs={'type': 'date', 'class': 'form-control'}),
+            'hora': forms.TimeInput(attrs={'type': 'time', 'class': 'form-control'}),
+            'descripcion': forms.Textarea(attrs={'class': 'form-control', 'rows': 3}),
+        }
+    def __init__(self, *args, **kwargs):
+        coordinador = kwargs.pop('coordinador', None)  # extraer de kwargs
+        super().__init__(*args, **kwargs)  # pasar lo demás a ModelForm
+
+        if coordinador:
+            self.fields['area'].queryset = Area.objects.filter(creado_por=coordinador)
+            self.fields['practicantes'].queryset = Practicante.objects.filter(area__creado_por=coordinador)
+        # Deshabilitar área y practicantes si se elige "TODOS"
+        if self.instance and self.instance.publico == "TODOS":
+            self.fields['area'].widget.attrs['disabled'] = True
+            self.fields['practicantes'].widget.attrs['disabled'] = True

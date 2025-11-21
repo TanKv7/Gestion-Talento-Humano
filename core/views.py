@@ -5,18 +5,21 @@ from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib.auth import update_session_auth_hash
 from django.contrib import messages
 import core.models as m
-from django.db.models import Q
-from .forms import CoordinadorEdicionForm, PracticanteEdicionForm, AreaForm, CoordinadorForm, PracticanteForm, ConfiguracionForm, HorarioForm
+from django.db.models import Count, Q
+from .forms import CoordinadorEdicionForm, PracticanteEdicionForm, AreaForm, CoordinadorForm, PracticanteForm, ConfiguracionForm, HorarioForm, CapacitacionForm
 from datetime import datetime, date, time, timedelta
 from django.views.decorators.http import require_POST
+from django.core.paginator import Paginator
 from django.core.serializers.json import DjangoJSONEncoder
 import json
+from core.asistencia_utils import marcar_ausentes_automaticamente
 from django.http import JsonResponse, HttpResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.db.models import Max, F, ExpressionWrapper, DurationField
 from collections import defaultdict
 from django.template.loader import render_to_string
+import weasyprint
 from weasyprint import HTML
 import qrcode
 import base64
@@ -26,6 +29,10 @@ from datetime import datetime
 from django.core.cache import cache
 import pytz
 import secrets
+from django.core.mail import send_mail
+from calendar import monthrange
+from math import ceil
+import locale
 
 def es_coordinador(user):
     return user.rol == "COORDINADOR" and hasattr(user, "coordinador")
@@ -75,39 +82,318 @@ def logout_view(request):
     logout(request)
     return redirect('login')
 
-# VISTA PRINCIPAL (COORDINADOR: ADMIN o SUPERVISOR)
 @login_required
 @user_passes_test(lambda u: u.rol == "COORDINADOR" and hasattr(u, "coordinador"))
 def home_admin(request):
-    coordinador = request.user.coordinador  # accede al perfil Coordinador
+    coordinador = request.user.coordinador
+
+    # Filtros desde GET
+    filtro_fecha = request.GET.get("fecha", "").strip()      # formato YYYY-MM-DD
+    filtro_mes = request.GET.get("mes", "").strip()          # formato YYYY-MM
+    filtro_nombre = request.GET.get("nombre", "").strip()
+    area_id = request.GET.get("area")
+    estado = request.GET.get("estado")
+
+    # Áreas según nivel de acceso
+    if coordinador.nivel_acceso == "ADMIN":
+        areas = m.Area.objects.all()
+        practicantes = m.Practicante.objects.all()
+        capacitaciones = m.Capacitacion.objects.all()
+    else:
+        areas = m.Area.objects.filter(creado_por=coordinador)
+        practicantes = m.Practicante.objects.filter(area__creado_por=coordinador)
+        capacitaciones = m.Capacitacion.objects.filter(creado_por=coordinador)
+
+    # Filtrar practicantes por área
+    if area_id:
+        practicantes = practicantes.filter(area__id=area_id)
+
+    # Filtrar practicantes por nombre
+    if filtro_nombre:
+        practicantes = practicantes.filter(
+            Q(usuario__nombre__icontains=filtro_nombre) |
+            Q(usuario__apellido__icontains=filtro_nombre)
+        )
+
+    # Asistencias de horarios JA filtradas
+    asistencias_horarios = m.Asistencia.objects.filter(practicante__in=practicantes)
+    fecha_obj = None
+    if filtro_fecha:
+        try:
+            fecha_obj = datetime.strptime(filtro_fecha, "%Y-%m-%d").date()
+            asistencias_horarios = asistencias_horarios.filter(fecha_hora__date=fecha_obj)
+        except ValueError:
+            pass
+
+    year, month = None, None
+    if filtro_mes:
+        try:
+            year, month = map(int, filtro_mes.split("-"))
+            asistencias_horarios = asistencias_horarios.filter(
+                fecha_hora__year=year,
+                fecha_hora__month=month
+            )
+        except ValueError:
+            pass
+
+    if estado:
+        asistencias_horarios = asistencias_horarios.filter(estado_asistencia=estado)
+
+    tiene_datos = asistencias_horarios.exists()
+    total_usuarios = practicantes.count()
+    total_asistencias = asistencias_horarios.filter(estado_asistencia="PRESENTE").count()
+    total_tardanzas = asistencias_horarios.filter(estado_asistencia="TARDANZA").count()
+    total_ausencias = asistencias_horarios.filter(estado_asistencia="AUSENTE").count()
+    total_salida_anticipada = asistencias_horarios.filter(estado_asistencia="SALIDA_ANTICIPADA").count()
+    porcentaje_asistencia = (total_asistencias / max(total_usuarios, 1)) * 100
+
+    # Practicantes con alertas fuertes filtradas
+    alertas = practicantes.annotate(
+        faltas_count=Count(
+            "asistencias",
+            filter=Q(asistencias__in=asistencias_horarios, asistencias__estado_asistencia="AUSENTE")
+        ),
+        tardanzas_count=Count(
+            "asistencias",
+            filter=Q(asistencias__in=asistencias_horarios, asistencias__estado_asistencia="TARDANZA")
+        )
+    ).filter(Q(faltas_count__gt=5) | Q(tardanzas_count__gt=5))
+
+    # Capacitaciones y sus asistencias filtradas
+    asistencia_por_capacitacion = []
+    for c in capacitaciones:
+        if filtro_fecha and c.fecha != fecha_obj:
+            continue
+        if filtro_mes and (c.fecha.year != year or c.fecha.month != month):
+            continue
+
+        asistencias_cap = c.asistencias.filter(practicante__in=practicantes)
+        if estado:
+            # Filtrar según estado: PRESENTE -> presente=True, otros -> presente=False
+            if estado == "PRESENTE":
+                asistencias_cap = asistencias_cap.filter(presente=True)
+            else:
+                asistencias_cap = asistencias_cap.filter(presente=False)
+
+        total = c.practicantes.count() or 0
+        asistieron = asistencias_cap.filter(presente=True).count() if asistencias_cap.exists() else 0
+        faltaron = asistencias_cap.filter(presente=False).count() if asistencias_cap.exists() else 0
+
+        asistencia_por_capacitacion.append({
+            "capacitacion": c,
+            "total": total,
+            "asistieron": asistieron,
+            "faltaron": faltaron,
+            "tiene_datos": True
+        })
+
+    # Practicantes con problemas en capacitaciones filtradas
+    practicantes_problema = []
+    for p in practicantes:
+        total_cap = p.capacitaciones_recibidas.count()
+        faltas_caps_qs = p.asistencias_capacitacion.filter(capacitacion__in=capacitaciones)
+        if filtro_fecha:
+            faltas_caps_qs = faltas_caps_qs.filter(capacitacion__fecha=fecha_obj)
+        if filtro_mes:
+            faltas_caps_qs = faltas_caps_qs.filter(
+                capacitacion__fecha__year=year,
+                capacitacion__fecha__month=month
+            )
+        if estado:
+            if estado == "PRESENTE":
+                faltas_caps_qs = faltas_caps_qs.filter(presente=True)
+            else:
+                faltas_caps_qs = faltas_caps_qs.filter(presente=False)
+
+        faltas_caps = faltas_caps_qs.filter(presente=False).count()
+        if total_cap == 0 or faltas_caps > 0:
+            practicantes_problema.append({
+                "obj": p,
+                "total_cap": total_cap,
+                "faltas_caps": faltas_caps,
+            })
+
+    # HORAS JA acumuladas
+    def calcular_horas_ja_requeridas(practicante):
+        inicio = practicante.fecha_ingreso
+        fin = practicante.fecha_egreso or date.today()
+        dias_totales = (fin - inicio).days + 1
+        semanas = dias_totales / 7
+        horarios_ja = practicante.horarios.filter(tipo_horario__nombre_tipo="JA")
+        horas_semanales = sum(
+            (datetime.combine(date.today(), h.hora_salida) - datetime.combine(date.today(), h.hora_entrada)).total_seconds() / 3600
+            for h in horarios_ja
+        )
+        return round(ceil(semanas * horas_semanales), 2)
+
+    practicantes_horas_ja = []
+    for p in practicantes:
+        asistencias_ja = asistencias_horarios.filter(
+            practicante=p,
+            horario__tipo_horario__nombre_tipo="JA",
+            estado_asistencia="PRESENTE"
+        )
+        horas_acumuladas = sum(
+            (datetime.combine(date.today(), a.horario.hora_salida) - datetime.combine(date.today(), a.horario.hora_entrada)).total_seconds() / 3600
+            for a in asistencias_ja
+        )
+        horas_requeridas = calcular_horas_ja_requeridas(p)
+        porcentaje_cumplimiento = round((horas_acumuladas / horas_requeridas) * 100, 2) if horas_requeridas else 0
+
+        practicantes_horas_ja.append({
+            "practicante": p,
+            "horas_acumuladas": round(horas_acumuladas, 2),
+            "horas_requeridas": horas_requeridas,
+            "porcentaje_cumplimiento": porcentaje_cumplimiento,
+        })
 
     context = {
         "usuario": request.user,
-        "nivel_acceso": coordinador.nivel_acceso,  # puede ser ADMIN o SUPERVISOR
-        "tiene_datos": False,
-        "todos_los_usuarios": m.Usuario.objects.all(),
+        "nivel_acceso": coordinador.nivel_acceso,
+        "tiene_datos": tiene_datos,
+        "total_usuarios": total_usuarios,
+        "total_asistencias": total_asistencias,
+        "total_tardanzas": total_tardanzas,
+        "total_ausencias": total_ausencias,
+        "total_salida_anticipada": total_salida_anticipada,
+        "porcentaje_asistencia": round(porcentaje_asistencia, 2),
+        "alertas": alertas,
+        "practicantes": practicantes,
+        "practicantes_problema": practicantes_problema,
+        "asistencia_por_capacitacion": asistencia_por_capacitacion,
+        "capacitaciones": capacitaciones,
+        "meses": [
+            "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+            "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
+        ],
+        "dias": [],
+        "areas": areas,
+        "mes_seleccionado": filtro_mes,
+        "dia_seleccionado": filtro_fecha,
+        "area_seleccionada": int(area_id) if area_id else None,
+        "estado_seleccionado": estado or "",
+        "usuario_buscar": filtro_nombre,
+        "estados_asistencia": ["PRESENTE", "TARDANZA", "AUSENTE", "SALIDA_ANTICIPADA"],
+        "practicantes_horas_ja": practicantes_horas_ja,
     }
 
     return render(request, "core/admin_dashboard.html", context)
 
-# VISTA PRINCIPAL (PRACTICANTE)
 @login_required
 @user_passes_test(es_practicante)
 def home_practicante(request):
     usuario = request.user
+    practicante = usuario.practicante
+
+    # ------------------------------
+    # FILTRO DE FECHA
+    # ------------------------------
+    mes = request.GET.get("mes")
+    hoy = date.today()
+    year = hoy.year
+
+    asistencias_qs = m.Asistencia.objects.filter(practicante=practicante)
+
+    if mes:
+        y, m_num = mes.split("-")
+        asistencias_qs = asistencias_qs.filter(
+            fecha_hora__year=int(y),
+            fecha_hora__month=int(m_num)
+        )
+    else:
+        asistencias_qs = asistencias_qs.filter(
+            fecha_hora__year=year,
+            fecha_hora__month=hoy.month
+        )
+        mes = hoy.strftime("%Y-%m")
+
+    # ------------------------------
+    # ESTADÍSTICAS DE ASISTENCIA
+    # ------------------------------
+    total_asistencias = asistencias_qs.filter(estado_asistencia="PRESENTE").count()
+    tardanzas = asistencias_qs.filter(estado_asistencia="TARDANZA").count()
+    faltas = asistencias_qs.filter(estado_asistencia="AUSENTE").count()
+    salidas_anticipadas = asistencias_qs.filter(estado_asistencia="SALIDA_ANTICIPADA").count()
+
+    total_registros = total_asistencias + tardanzas + faltas + salidas_anticipadas
+    puntualidad = round((total_asistencias / total_registros) * 100, 2) if total_registros else 0
+
+    # ------------------------------
+    # DATOS PARA GRAFICO ASISTENCIA DIARIA
+    # ------------------------------
+    asistencia_por_dia = defaultdict(lambda: {"PRESENTE":0, "TARDANZA":0, "AUSENTE":0, "SALIDA_ANTICIPADA":0})
+    for a in asistencias_qs:
+        dia_str = a.fecha_hora.strftime("%d/%m")
+        asistencia_por_dia[dia_str][a.estado_asistencia] += 1
+
+    labels_asistencia = sorted(asistencia_por_dia.keys(), key=lambda d: datetime.strptime(d, "%d/%m"))
+    data_asistencia = [asistencia_por_dia[d]["PRESENTE"] for d in labels_asistencia]
+    data_tardanzas = [asistencia_por_dia[d]["TARDANZA"] for d in labels_asistencia]
+    data_faltas = [asistencia_por_dia[d]["AUSENTE"] for d in labels_asistencia]
+    data_salida = [asistencia_por_dia[d]["SALIDA_ANTICIPADA"] for d in labels_asistencia]
+
+    # ------------------------------
+    # CAPACITACIONES
+    # ------------------------------
+    directas = practicante.capacitaciones_recibidas.all()
+    por_area = m.Capacitacion.objects.filter(area=practicante.area)
+    generales = m.Capacitacion.objects.filter(publico__in=["TODOS", "TODOS_COORDINADOR"])
+    from itertools import chain
+    capacitaciones_visibles = list({c.id: c for c in chain(directas, por_area, generales)}.values())
+
+    # Diccionario de asistencias por capacitación usando 'presente'
+    asistencias_cap_dict = {a.capacitacion_id: a for a in practicante.asistencias_capacitacion.all()}
+
+    total_capacitaciones = len(capacitaciones_visibles)
+    capacitaciones_asistidas = sum(1 for a in asistencias_cap_dict.values() if a.presente)
+    faltas_capacitaciones = total_capacitaciones - capacitaciones_asistidas
+    tiene_problemas_cap = (total_capacitaciones == 0 or faltas_capacitaciones > 0)
+
+    # ------------------------------
+    # HORAS JA ACUMULADAS
+    # ------------------------------
+    horas_semanales = 0
+    for a in asistencias_qs.filter(horario__tipo_horario__nombre_tipo="JA", estado_asistencia="PRESENTE"):
+        hora_entrada = a.horario.hora_entrada
+        hora_salida = a.horario.hora_salida
+        delta = datetime.combine(date.today(), hora_salida) - datetime.combine(date.today(), hora_entrada)
+        horas_semanales += delta.total_seconds() / 3600  # convertir a horas
+
+    min_horas_semanales = 20  # mínimo semanal que debe cumplir
+    cumplimiento_horas = round((horas_semanales / min_horas_semanales) * 100, 2) if min_horas_semanales else 0
+
+    # ------------------------------
+    # CONTEXTO FINAL
+    # ------------------------------
     context = {
-        "usuario": usuario, 
-        "mes_actual": date.today().strftime("%Y-%m"),  
-        # Datos vacíos para mostrar la pantalla "sin registros"
-        "total_asistencias": 0,
-        "tardanzas": 0,
-        "faltas": 0,
-        "salidas_anticipadas": 0,
-        "puntualidad": 0,
-        "labels_asistencia": [],
-        "data_asistencia": [],
-        "data_tardanzas": [],
-        "data_faltas": [],
+        "usuario": usuario,
+        "mes_actual": mes,
+
+        # estadísticas
+        "total_asistencias": total_asistencias,
+        "tardanzas": tardanzas,
+        "faltas": faltas,
+        "salidas_anticipadas": salidas_anticipadas,
+        "puntualidad": puntualidad,
+
+        # gráficos asistencia
+        "labels_asistencia": labels_asistencia,
+        "data_asistencia": data_asistencia,
+        "data_tardanzas": data_tardanzas,
+        "data_faltas": data_faltas,
+        "data_salida": data_salida,
+
+        # capacitaciones
+        "total_capacitaciones": total_capacitaciones,
+        "capacitaciones_asistidas": capacitaciones_asistidas,
+        "faltas_capacitaciones": faltas_capacitaciones,
+        "tiene_problemas_cap": tiene_problemas_cap,
+        "capacitaciones_visibles": capacitaciones_visibles,
+        "asistencias_cap_dict": asistencias_cap_dict,
+
+        # horas acumuladas
+        "horas_semanales": round(horas_semanales, 2),
+        "cumplimiento_horas": cumplimiento_horas,
     }
 
     return render(request, "core/home_practicante.html", context)
@@ -1052,7 +1338,7 @@ def eliminar_horario(request, id):
         return JsonResponse({'ok': True})
     return JsonResponse({'ok': False})
 
-#----------ASISTENCIA-----------------------
+# ----------ASISTENCIA-----------------------
 DIA_SEMANA_MAP = {
     'MONDAY': 'LUNES',
     'TUESDAY': 'MARTES',
@@ -1064,7 +1350,6 @@ DIA_SEMANA_MAP = {
 }
 
 def obtener_hora_peru():
-    """Devuelve la fecha y hora actual en Perú (timezone America/Lima)."""
     lima = pytz.timezone('America/Lima')
     return datetime.now(lima)
 
@@ -1074,27 +1359,55 @@ def generate_token(length=16):
 
 def agregar_asistencia(practicante, horario, fecha_hora, ubicacion):
     """
-    Guarda la asistencia en la base de datos.
-    Detecta si ya se marcó una entrada hoy: la primera es ENTRADA, la siguiente SALIDA.
+    Guarda la asistencia considerando bloques:
+    - Máximo 2 registros por bloque: entrada y salida.
+    - No reemplaza registros existentes.
+    - Respeta registros AUSENTE ya creados por marcar_ausentes_automaticamente.
     """
-    # Buscar si ya existe una asistencia registrada hoy
-    asistencias_hoy = m.Asistencia.objects.filter(
+
+    # Obtener registros existentes para este bloque/día
+    registros_hoy = m.Asistencia.objects.filter(
         practicante=practicante,
+        horario=horario,
         fecha_hora__date=fecha_hora.date()
     ).order_by('fecha_hora')
 
-    # Determinar tipo (sin campo en modelo, solo para lógica interna)
-    if asistencias_hoy.exists():
-        tipo = 'SALIDA'
-    else:
-        tipo = 'ENTRADA'
+    num_registros_reales = registros_hoy.filter(
+        estado_asistencia__in=['PRESENTE', 'TARDANZA', 'SALIDA_ANTICIPADA']
+    ).count()
 
-    # Crear el registro
+    # Si ya hay 2 registros reales, no se puede agregar más
+    if num_registros_reales >= 2:
+        raise ValidationError(
+            f"Ya existen 2 registros de asistencia para {practicante} "
+            f"en el bloque {horario.bloque} del día {fecha_hora.date()}. Solo se permiten 2."
+        )
+
+    # Determinar tipo de registro: ENTRADA si no hay ninguna real, SALIDA si ya existe entrada real
+    tipo = 'SALIDA' if registros_hoy.filter(
+        estado_asistencia__in=['PRESENTE', 'TARDANZA']
+    ).exists() else 'ENTRADA'
+
+    # Calcular estado según hora y tipo
+    hora_marca = fecha_hora.time()
+    if tipo == 'ENTRADA':
+        estado = 'PRESENTE' if hora_marca <= horario.hora_entrada else 'TARDANZA'
+    else:
+        estado = 'PRESENTE' if hora_marca >= horario.hora_salida else 'SALIDA_ANTICIPADA'
+
+    # Evitar sobrescribir AUSENTE existente de este bloque/tipo
+    if tipo == 'ENTRADA' and registros_hoy.filter(estado_asistencia='AUSENTE', fecha_hora__time=horario.hora_entrada).exists():
+        return tipo
+    if tipo == 'SALIDA' and registros_hoy.filter(estado_asistencia='AUSENTE', fecha_hora__time=horario.hora_salida).exists():
+        return tipo
+
+    # Crear registro de asistencia
     m.Asistencia.objects.create(
         practicante=practicante,
         horario=horario,
         fecha_hora=fecha_hora,
-        ubicacion=ubicacion
+        ubicacion=ubicacion,
+        estado_asistencia=estado
     )
 
     return tipo
@@ -1109,111 +1422,22 @@ def obtener_direccion_nominatim(lat, lon):
         return data.get('display_name', 'Dirección no encontrada')
     return "Error en la consulta"
 
-@login_required
-@user_passes_test(es_coordinador)
-def detalle_asistencias(request):
-
-    user = request.user
-
-    # === FILTRAR ASISTENCIAS SEGÚN EL NIVEL DEL COORDINADOR ===
-    if user.coordinador.nivel_acceso == "ADMIN":
-        asistencias_qs = m.Asistencia.objects.select_related(
-            'practicante__usuario',
-            'horario'
-        )
-    else:
-        asistencias_qs = m.Asistencia.objects.select_related(
-            'practicante__usuario',
-            'horario'
-        ).filter(
-            practicante__area__isnull=False,
-            practicante__area__creado_por=user.coordinador
-        )
-
-    # === FILTROS ===
-    filtro_fecha = request.GET.get('fecha', '')
-    filtro_mes = request.GET.get('mes', '')
-    filtro_nombre = request.GET.get('nombre', '')
-
-    if filtro_fecha:
-        asistencias_qs = asistencias_qs.filter(fecha_hora__date=filtro_fecha)
-
-    elif filtro_mes:
-        año, mes = filtro_mes.split('-')
-        asistencias_qs = asistencias_qs.filter(
-            fecha_hora__year=año,
-            fecha_hora__month=mes
-        )
-
-    if filtro_nombre:
-        asistencias_qs = asistencias_qs.filter(
-            Q(practicante__usuario__nombre__icontains=filtro_nombre)
-            | Q(practicante__usuario__apellido__icontains=filtro_nombre)
-            | Q(practicante__usuario__username__icontains=filtro_nombre)
-        )
-
-    # === MAPA DE ESTADOS ===
-    estado_map = {
-        "PRESENTE": "Puntual",
-        "TARDANZA": "Tardanza",
-        "SALIDA_ANTICIPADA": "Salida anticipada",
-        "AUSENTE": "Ausente",
-    }
-
-    asistencias_entrada = []
-    asistencias_salida = []
-
-    for a in asistencias_qs:
-        estado = estado_map.get(a.estado_asistencia, "No registrada")
-        color_ubicacion = (
-            'success' if estado in ['Puntual', 'Correcto'] else
-            'warning' if estado == 'Tardanza' else
-            'danger'
-        )
-
-        item = {
-            'practicante': a.practicante,
-            'fecha_hora': a.fecha_hora,
-            'horario': a.horario,
-            'ubicacion': a.ubicacion,
-            'estado_asistencia': a.estado_asistencia,
-            'estado': estado,
-            'color_ubicacion': color_ubicacion,
-        }
-
-        asistencias_dia = m.Asistencia.objects.filter(
-            practicante=a.practicante,
-            fecha_hora__date=a.fecha_hora.date()
-        ).order_by('fecha_hora')
-
-        primera = asistencias_dia.first()
-
-        if primera is None or primera.id == a.id:
-            asistencias_entrada.append(item)
-        else:
-            asistencias_salida.append(item)
-
-    context = {
-        'asistencias_entrada': asistencias_entrada,
-        'asistencias_salida': asistencias_salida,
-        'filtro_fecha': filtro_fecha,
-        'filtro_mes': filtro_mes,
-        'filtro_nombre': filtro_nombre,
-    }
-
-    return render(request, 'core/gestion_asistencias.html', context)
-
 def get_public_url(request):
     host = request.get_host()
     scheme = 'https' if request.is_secure() else 'http'
-
-    # Si está en Cloud Shell (host contiene 127.0.0.1 o localhost)
     if '127.0.0.1' in host or 'localhost' in host:
-        # ✅ Usa tu dominio real de Cloud Shell
         return "https://8080-cs-837855331998-default.cs-us-east1-vpcf.cloudshell.dev"
-
-    # Caso normal (entorno local o despliegue)
     return f"{scheme}://{host}"
+
+DIA_SEMANA_MAP = {
+    'MONDAY': 'LUNES',
+    'TUESDAY': 'MARTES',
+    'WEDNESDAY': 'MIÉRCOLES',
+    'THURSDAY': 'JUEVES',
+    'FRIDAY': 'VIERNES',
+    'SATURDAY': 'SÁBADO',
+    'SUNDAY': 'DOMINGO'
+}
 
 @login_required
 @user_passes_test(es_practicante)
@@ -1226,27 +1450,28 @@ def asistencia(request):
     # Día actual según el modelo
     dia_hoy = DIA_SEMANA_MAP[fecha_hora.strftime('%A').upper()]
 
-    # Horario aprobado del día
-    horario_ja = practicante.horarios.filter(
+    # Todos los bloques JA aprobados del día
+    bloques_ja_hoy = practicante.horarios.filter(
         estado='APROBADO',
         tipo_horario__nombre_tipo='JA',
         dia=dia_hoy
-    ).first()
+    ).order_by('bloque', 'hora_entrada')
 
-    tiene_horario = horario_ja is not None
+    tiene_horario = bloques_ja_hoy.exists()
     qr_img = None
     url_registro = None
 
     # Registro de asistencia manual (POST)
     if request.method == 'POST':
         if not tiene_horario:
-            mensaje = "No puedes registrar asistencia porque no tienes un horario registrado."
+            mensaje = f"No hay bloques JA aprobados para hoy ({dia_hoy}). Solo puedes registrar asistencia en días con horario JA."
         else:
             ubicacion = request.POST.get('ubicacion', 'No proporcionada')
-            agregar_asistencia(practicante, horario_ja, fecha_hora, ubicacion)
+            for h in bloques_ja_hoy:
+                agregar_asistencia(practicante, h, fecha_hora, ubicacion)
             mensaje = "Asistencia registrada con éxito."
 
-    # Si tiene horario, generar QR dinámico
+    # Si tiene bloques, generar QR dinámico
     if tiene_horario:
         nuevo_token = generate_token()
         cache.set(f"qr_token:{nuevo_token}", True, timeout=300)  # 5 minutos
@@ -1269,7 +1494,7 @@ def asistencia(request):
     }
 
     return render(request, 'core/asistencia.html', context)
-    
+
 @login_required
 @user_passes_test(es_practicante)
 def registrar_asistencia(request):
@@ -1283,14 +1508,14 @@ def registrar_asistencia(request):
     fecha_hora = obtener_hora_peru()
     dia_hoy = DIA_SEMANA_MAP[fecha_hora.strftime('%A').upper()]
 
-    horario_ja = practicante.horarios.filter(
+    bloques_ja_hoy = practicante.horarios.filter(
         estado='APROBADO',
         tipo_horario__nombre_tipo='JA',
         dia=dia_hoy
-    ).first()
+    ).order_by('bloque', 'hora_entrada')
 
-    if not horario_ja:
-        messages.error(request, "No hay horario JA aprobado para hoy.")
+    if not bloques_ja_hoy.exists():
+        messages.error(request, f"No hay bloques JA aprobados para hoy ({dia_hoy}).")
         return redirect('asistencia')
 
     if request.method == 'POST':
@@ -1301,7 +1526,18 @@ def registrar_asistencia(request):
         else:
             direccion = "Ubicación no proporcionada"
 
-        agregar_asistencia(practicante, horario_ja, fecha_hora, direccion)
+        for h in bloques_ja_hoy:
+            # Eliminar AUSENTE automático previo del mismo bloque y día
+            Asistencia.objects.filter(
+                practicante=practicante,
+                horario=h,
+                fecha_hora__date=fecha_hora.date(),
+                estado_asistencia='AUSENTE'
+            ).delete()
+
+            # Guardar registro real con hora actual y ubicación
+            agregar_asistencia(practicante, h, fecha_hora, direccion)
+
         cache.delete(f"qr_token:{token}")
 
         return render(request, 'core/registro_exitoso.html', {
@@ -1323,81 +1559,380 @@ def registrar_asistencia(request):
     })
 
 @login_required
-@user_passes_test(es_practicante)
-def asistencias_por_dia(request):
-    """
-    Vista del practicante: historial de asistencias (entradas y salidas)
-    con filtros por día o mes.
-    """
-    usuario = request.user
-    practicante = usuario.practicante
+@user_passes_test(es_coordinador)
+def detalle_asistencias(request):
+    user = request.user
+    coordinador = user.coordinador
 
-    filtro_fecha = request.GET.get('fecha', '')
-    filtro_mes = request.GET.get('mes', '')
+    # Filtrar practicantes según nivel
+    if coordinador.nivel_acceso == "ADMIN":
+        practicantes_qs = m.Practicante.objects.all()
+    else:
+        practicantes_qs = m.Practicante.objects.filter(area__creado_por=coordinador)
 
-    # Consulta base
-    asistencias_qs = (
-        m.Asistencia.objects.filter(practicante=practicante)
-        .select_related('horario')
-        .order_by('fecha_hora')  # orden ascendente para evaluar correctamente
-    )
+    # Filtros GET
+    filtro_nombre = request.GET.get('nombre', '').strip()
+    filtro_fecha = request.GET.get('fecha', '').strip()
+    filtro_mes = request.GET.get('mes', '').strip()
+    page_entrada = request.GET.get('page_entrada', 1)
+    page_salida = request.GET.get('page_salida', 1)
 
-    # --- FILTRO POR DÍA ---
-    if filtro_fecha:
-        try:
-            asistencias_qs = asistencias_qs.filter(fecha_hora__date=filtro_fecha)
-        except ValueError:
-            pass
+    if filtro_nombre:
+        practicantes_qs = practicantes_qs.filter(
+            Q(usuario__nombre__icontains=filtro_nombre) |
+            Q(usuario__apellido__icontains=filtro_nombre) |
+            Q(usuario__username__icontains=filtro_nombre)
+        )
 
-    # --- FILTRO POR MES ---
-    elif filtro_mes:
-        try:
-            año, mes = filtro_mes.split('-')
-            asistencias_qs = asistencias_qs.filter(fecha_hora__year=año, fecha_hora__month=mes)
-        except ValueError:
-            pass
-
-    # --- MAPEO DE ESTADOS ---
     estado_map = {
         "PRESENTE": "Puntual",
         "TARDANZA": "Tardanza",
         "SALIDA_ANTICIPADA": "Salida anticipada",
         "AUSENTE": "Ausente",
-        "CORRECTO": "Correcto"
+    }
+
+    lima = pytz.timezone('America/Lima')
+    asistencias_entrada = []
+    asistencias_salida = []
+
+    for p in practicantes_qs:
+        horarios = p.horarios.filter(
+            tipo_horario__nombre_tipo="JA",
+            estado="APROBADO"
+        ).order_by('dia', 'bloque', 'hora_entrada')
+
+        fecha_inicio = p.fecha_ingreso
+        fecha_fin = datetime.now().date()
+        delta_dias = (fecha_fin - fecha_inicio).days + 1
+
+        for i in range(delta_dias):
+            dia_actual = fecha_inicio + timedelta(days=i)
+
+            # Aplicar filtros
+            if filtro_fecha and str(dia_actual) != filtro_fecha:
+                continue
+            if filtro_mes and dia_actual.strftime('%Y-%m') != filtro_mes:
+                continue
+
+            dia_semana_actual = DIA_SEMANA_MAP[dia_actual.strftime('%A').upper()]
+
+            for h in horarios.filter(dia=dia_semana_actual):
+                registros_dia = list(m.Asistencia.objects.filter(
+                    practicante=p,
+                    horario=h,
+                    fecha_hora__date=dia_actual
+                ).order_by('fecha_hora')[:2])
+
+                # Entrada
+                if registros_dia:
+                    entrada = registros_dia[0]
+                    hora_registro = entrada.fecha_hora.astimezone(lima).strftime("%H:%M")
+                    asistencias_entrada.append({
+                        'practicante': p,
+                        'fecha_hora': dia_actual,
+                        'horario': h,
+                        'ubicacion': entrada.ubicacion or "No registrado",
+                        'estado_asistencia': entrada.estado_asistencia,
+                        'estado': estado_map.get(entrada.estado_asistencia, "No registrada"),
+                        'color_ubicacion': 'success' if entrada.estado_asistencia=='PRESENTE' else
+                                           'warning' if entrada.estado_asistencia=='TARDANZA' else 'danger',
+                        'esperado': h.hora_entrada,
+                        'registrado': hora_registro
+                    })
+                else:
+                    # No hay registro, se marca ausente automáticamente
+                    asistencias_entrada.append({
+                        'practicante': p,
+                        'fecha_hora': dia_actual,
+                        'horario': h,
+                        'ubicacion': "No registrado",
+                        'estado_asistencia': 'AUSENTE',
+                        'estado': 'Ausente',
+                        'color_ubicacion': 'danger',
+                        'esperado': h.hora_entrada,
+                        'registrado': "00:00"
+                    })
+
+                # Salida
+                if len(registros_dia) == 2:
+                    salida = registros_dia[1]
+                    hora_registro = salida.fecha_hora.astimezone(lima).strftime("%H:%M")
+                    asistencias_salida.append({
+                        'practicante': p,
+                        'fecha_hora': dia_actual,
+                        'horario': h,
+                        'ubicacion': salida.ubicacion or "No registrado",
+                        'estado_asistencia': salida.estado_asistencia,
+                        'estado': estado_map.get(salida.estado_asistencia, "No registrada"),
+                        'color_ubicacion': 'success' if salida.estado_asistencia=='PRESENTE' else
+                                           'warning' if salida.estado_asistencia=='TARDANZA' else 'danger',
+                        'esperado': h.hora_salida,
+                        'registrado': hora_registro
+                    })
+                else:
+                    # No hay registro de salida
+                    asistencias_salida.append({
+                        'practicante': p,
+                        'fecha_hora': dia_actual,
+                        'horario': h,
+                        'ubicacion': "No registrado",
+                        'estado_asistencia': 'AUSENTE',
+                        'estado': 'Ausente',
+                        'color_ubicacion': 'danger',
+                        'esperado': h.hora_salida,
+                        'registrado': "00:00"
+                    })
+
+    # Ordenar
+    asistencias_entrada.sort(key=lambda x: (x['fecha_hora'], x['esperado']))
+    asistencias_salida.sort(key=lambda x: (x['fecha_hora'], x['esperado']))
+
+    # Paginación
+    paginator_entrada = Paginator(asistencias_entrada, 10)
+    paginator_salida = Paginator(asistencias_salida, 10)
+    page_obj_entrada = paginator_entrada.get_page(page_entrada)
+    page_obj_salida = paginator_salida.get_page(page_salida)
+
+    # Contexto final
+    context = {
+        'page_obj_entrada': page_obj_entrada,
+        'page_obj_salida': page_obj_salida,
+        'lista_entrada': asistencias_entrada,
+        'lista_salida': asistencias_salida,
+        'filtro_nombre': filtro_nombre,
+        'filtro_fecha': filtro_fecha,
+        'filtro_mes': filtro_mes,
+    }
+
+    return render(request, 'core/gestion_asistencias.html', context)
+
+@login_required
+@user_passes_test(es_coordinador)
+def detalle_asistencias_pdf(request):
+    user = request.user
+    coordinador = user.coordinador
+
+    # Filtrar practicantes según nivel
+    if coordinador.nivel_acceso == "ADMIN":
+        practicantes_qs = m.Practicante.objects.all()
+    else:
+        practicantes_qs = m.Practicante.objects.filter(area__creado_por=coordinador)
+
+    # Filtros GET
+    filtro_nombre = request.GET.get('nombre', '').strip()
+    filtro_fecha = request.GET.get('fecha', '').strip()
+    filtro_mes = request.GET.get('mes', '').strip()
+
+    if filtro_nombre:
+        practicantes_qs = practicantes_qs.filter(
+            Q(usuario__nombre__icontains=filtro_nombre) |
+            Q(usuario__apellido__icontains=filtro_nombre) |
+            Q(usuario__username__icontains=filtro_nombre)
+        )
+
+    estado_map = {
+        "PRESENTE": "Puntual",
+        "TARDANZA": "Tardanza",
+        "SALIDA_ANTICIPADA": "Salida anticipada",
+        "AUSENTE": "Ausente",
+    }
+
+    lima = pytz.timezone('America/Lima')
+    asistencias_entrada = []
+    asistencias_salida = []
+
+    for p in practicantes_qs:
+        horarios = p.horarios.filter(
+            tipo_horario__nombre_tipo="JA",
+            estado="APROBADO"
+        ).order_by('dia', 'bloque', 'hora_entrada')
+
+        fecha_inicio = p.fecha_ingreso
+        fecha_fin = datetime.now().date()
+        delta_dias = (fecha_fin - fecha_inicio).days + 1
+
+        for i in range(delta_dias):
+            dia_actual = fecha_inicio + timedelta(days=i)
+
+            # Aplicar filtros
+            if filtro_fecha and str(dia_actual) != filtro_fecha:
+                continue
+            if filtro_mes and dia_actual.strftime('%Y-%m') != filtro_mes:
+                continue
+
+            dia_semana_actual = DIA_SEMANA_MAP[dia_actual.strftime('%A').upper()]
+
+            for h in horarios.filter(dia=dia_semana_actual):
+                registros_dia = list(m.Asistencia.objects.filter(
+                    practicante=p,
+                    horario=h,
+                    fecha_hora__date=dia_actual
+                ).order_by('fecha_hora')[:2])
+
+                # Entrada
+                if registros_dia:
+                    entrada = registros_dia[0]
+                    hora_registro = entrada.fecha_hora.astimezone(lima).strftime("%H:%M")
+                    asistencias_entrada.append({
+                        'practicante': p,
+                        'fecha_hora': dia_actual,
+                        'horario': h,
+                        'ubicacion': entrada.ubicacion or "No registrado",
+                        'estado_asistencia': entrada.estado_asistencia,
+                        'estado': estado_map.get(entrada.estado_asistencia, "No registrada"),
+                        'color_ubicacion': 'success' if entrada.estado_asistencia=='PRESENTE' else
+                                           'warning' if entrada.estado_asistencia=='TARDANZA' else 'danger',
+                        'esperado': h.hora_entrada,
+                        'registrado': hora_registro
+                    })
+                else:
+                    # No hay registro de entrada
+                    asistencias_entrada.append({
+                        'practicante': p,
+                        'fecha_hora': dia_actual,
+                        'horario': h,
+                        'ubicacion': "No registrado",
+                        'estado_asistencia': 'AUSENTE',
+                        'estado': 'Ausente',
+                        'color_ubicacion': 'danger',
+                        'esperado': h.hora_entrada,
+                        'registrado': "00:00"
+                    })
+
+                # Salida
+                if len(registros_dia) == 2:
+                    salida = registros_dia[1]
+                    hora_registro = salida.fecha_hora.astimezone(lima).strftime("%H:%M")
+                    asistencias_salida.append({
+                        'practicante': p,
+                        'fecha_hora': dia_actual,
+                        'horario': h,
+                        'ubicacion': salida.ubicacion or "No registrado",
+                        'estado_asistencia': salida.estado_asistencia,
+                        'estado': estado_map.get(salida.estado_asistencia, "No registrada"),
+                        'color_ubicacion': 'success' if salida.estado_asistencia=='PRESENTE' else
+                                           'warning' if salida.estado_asistencia=='TARDANZA' else 'danger',
+                        'esperado': h.hora_salida,
+                        'registrado': hora_registro
+                    })
+                else:
+                    # No hay registro de salida
+                    asistencias_salida.append({
+                        'practicante': p,
+                        'fecha_hora': dia_actual,
+                        'horario': h,
+                        'ubicacion': "No registrado",
+                        'estado_asistencia': 'AUSENTE',
+                        'estado': 'Ausente',
+                        'color_ubicacion': 'danger',
+                        'esperado': h.hora_salida,
+                        'registrado': "00:00"
+                    })
+
+    # Ordenar
+    asistencias_entrada.sort(key=lambda x: (x['fecha_hora'], x['esperado']))
+    asistencias_salida.sort(key=lambda x: (x['fecha_hora'], x['esperado']))
+
+    # Renderizar plantilla para PDF
+    html_string = render_to_string('core/gestion_asistencias.html', {
+        'asistencias_entrada': asistencias_entrada,
+        'asistencias_salida': asistencias_salida,
+        'pdf': True,
+        'filtro_nombre': filtro_nombre,
+        'filtro_fecha': filtro_fecha,
+        'filtro_mes': filtro_mes,
+    })
+
+    response = HttpResponse(content_type='application/pdf')
+    response['Content-Disposition'] = f'inline; filename=asistencias_{datetime.now().strftime("%Y%m%d")}.pdf'
+    weasyprint.HTML(string=html_string).write_pdf(response)
+
+    return response
+
+@login_required
+@user_passes_test(es_practicante)
+def asistencias_por_dia(request):
+    usuario = request.user
+    practicante = usuario.practicante
+
+    filtro_fecha = request.GET.get('fecha')
+    filtro_mes = request.GET.get('mes')
+
+    estado_map = {
+        "PRESENTE": "Puntual",
+        "TARDANZA": "Tardanza",
+        "SALIDA_ANTICIPADA": "Salida anticipada",
+        "AUSENTE": "Ausente",
+        "CORRECTO": "Correcto",
     }
 
     asistencias_entrada = []
     asistencias_salida = []
 
-    # --- CLASIFICAR POR DÍA ---
-    from collections import defaultdict
-    asistencias_por_dia = defaultdict(list)
+    horarios = practicante.horarios.filter(
+        tipo_horario__nombre_tipo="JA",
+        estado="APROBADO"
+    ).order_by('dia', 'hora_entrada')
 
-    for a in asistencias_qs:
-        fecha_str = a.fecha_hora.strftime('%Y-%m-%d')
-        asistencias_por_dia[fecha_str].append(a)
+    lima = pytz.timezone('America/Lima')
 
-    for fecha, registros in asistencias_por_dia.items():
-        registros = sorted(registros, key=lambda x: x.fecha_hora)
-
-        for idx, a in enumerate(registros):
-            estado = estado_map.get(a.estado_asistencia, "No registrada")
-
-            item = {
-                'fecha': a.fecha_hora.strftime('%Y-%m-%d'),
-                'esperado': (
-                    a.horario.hora_entrada.strftime('%H:%M')
-                    if a.horario and a.horario.hora_entrada else "-"
-                ),
-                'registrado': a.fecha_hora.strftime('%H:%M'),
-                'estado': estado,
-            }
-
-            # Si es el primer registro del día → ENTRADA; el siguiente → SALIDA
-            if idx == 0:
-                asistencias_entrada.append(item)
+    # Determinar rango de fechas
+    if filtro_fecha:
+        try:
+            fecha_inicio = fecha_fin = datetime.strptime(filtro_fecha, "%Y-%m-%d").date()
+        except ValueError:
+            fecha_inicio = fecha_fin = None
+    elif filtro_mes:
+        try:
+            fecha_inicio = datetime.strptime(filtro_mes, "%Y-%m").date().replace(day=1)
+            if fecha_inicio.month == 12:
+                fecha_fin = fecha_inicio.replace(day=31)
             else:
-                asistencias_salida.append(item)
+                fecha_fin = (fecha_inicio.replace(month=fecha_inicio.month + 1, day=1) - timedelta(days=1))
+        except ValueError:
+            fecha_inicio = fecha_fin = None
+    else:
+        fecha_inicio = practicante.fecha_ingreso
+        fecha_fin = datetime.now().date()
+
+    if fecha_inicio and fecha_fin:
+        delta_dias = (fecha_fin - fecha_inicio).days + 1
+        for i in range(delta_dias):
+            dia_actual = fecha_inicio + timedelta(days=i)
+            dia_semana_actual = DIA_SEMANA_MAP[dia_actual.strftime('%A').upper()]
+
+            for h in horarios.filter(dia=dia_semana_actual):
+                inicio_dia_local = lima.localize(datetime.combine(dia_actual, time(0, 0)))
+                fin_dia_local = lima.localize(datetime.combine(dia_actual, time(23, 59, 59, 999999)))
+
+                registros = list(
+                    m.Asistencia.objects.filter(
+                        practicante=practicante,
+                        horario=h,
+                        fecha_hora__gte=inicio_dia_local,
+                        fecha_hora__lte=fin_dia_local
+                    ).order_by('fecha_hora')
+                )
+
+                for idx, registro in enumerate(registros[:2]):
+                    if registro.fecha_hora:
+                        hora_local = registro.fecha_hora.astimezone(lima)
+                        hora_mostrar = "-" if hora_local.time() == time(0, 0) else hora_local.strftime("%H:%M")
+                    else:
+                        hora_mostrar = "-"
+
+                    data = {
+                        'fecha': dia_actual,
+                        'esperado': h.hora_entrada if idx == 0 else h.hora_salida,
+                        'registrado': hora_mostrar,
+                        'estado': estado_map.get(registro.estado_asistencia, "No registrada"),
+                        'ubicacion': registro.ubicacion or "No registrado",
+                    }
+
+                    if idx == 0:
+                        asistencias_entrada.append(data)
+                    else:
+                        asistencias_salida.append(data)
 
     context = {
         'asistencias_entrada': asistencias_entrada,
@@ -1407,3 +1942,380 @@ def asistencias_por_dia(request):
     }
 
     return render(request, 'core/asistencias_por_dia.html', context)
+
+# ---------- GESTIÓN DE CAPACITACIONES ----------
+@login_required 
+@user_passes_test(es_coordinador)
+def gestion_capacitaciones(request):
+    user = request.user
+    coord = user.coordinador
+
+    # ADMIN ve todas
+    if coord.nivel_acceso == "ADMIN":
+        capacitaciones = m.Capacitacion.objects.all().order_by('-fecha', '-hora')
+    else:
+        # SOLO capacitaciones creadas por este coordinador
+        capacitaciones = m.Capacitacion.objects.filter(
+            creado_por=coord
+        ).order_by('-fecha', '-hora')
+
+    return render(request, "core/gestion_capacitaciones.html", {
+        "capacitaciones": capacitaciones,
+        "usuario": user
+    })
+
+def enviar_aviso_capacitacion(capacitacion, destinatarios):
+    """
+    Envía un correo HTML de aviso sobre una capacitación.
+    """
+    asunto = f"Aviso: Nueva capacitación disponible"
+    
+    mensaje_html = f"""
+    <html>
+    <body style="font-family: Arial, sans-serif; background-color: #f4f4f4; padding: 20px;">
+        <div style="max-width: 600px; margin: auto; background: #ffffff; padding: 20px; border-radius: 10px; box-shadow: 0 0 10px rgba(0,0,0,0.1);">
+            <h2 style="color: #2c3e50;">{asunto}</h2>
+            <p>Estimado/a,</p>
+            <p>Se ha creado una nueva capacitación disponible:</p>
+            <table style="width: 100%; border-collapse: collapse; margin-top: 10px;">
+                <tr>
+                    <td style="padding: 8px; border: 1px solid #ddd;"><strong>Título</strong></td>
+                    <td style="padding: 8px; border: 1px solid #ddd;">{capacitacion.titulo}</td>
+                </tr>
+                <tr>
+                    <td style="padding: 8px; border: 1px solid #ddd;"><strong>Modalidad</strong></td>
+                    <td style="padding: 8px; border: 1px solid #ddd;">{capacitacion.modalidad}</td>
+                </tr>
+                <tr>
+                    <td style="padding: 8px; border: 1px solid #ddd;"><strong>Fecha</strong></td>
+                    <td style="padding: 8px; border: 1px solid #ddd;">{capacitacion.fecha}</td>
+                </tr>
+                <tr>
+                    <td style="padding: 8px; border: 1px solid #ddd;"><strong>Hora</strong></td>
+                    <td style="padding: 8px; border: 1px solid #ddd;">{capacitacion.hora}</td>
+                </tr>
+                <tr>
+                    <td style="padding: 8px; border: 1px solid #ddd;"><strong>Lugar</strong></td>
+                    <td style="padding: 8px; border: 1px solid #ddd;">{capacitacion.lugar or 'No especificado'}</td>
+                </tr>
+            </table>
+            <p style="margin-top: 20px;">Por favor, revisa la capacitación y realiza la inscripción si corresponde.</p>
+            <p style="color: #888; font-size: 12px;">Este es un correo automático, por favor no respondas.</p>
+        </div>
+    </body>
+    </html>
+    """
+
+    mensaje_texto = (
+        f"Nueva capacitación disponible:\n\n"
+        f"Título: {capacitacion.titulo}\n"
+        f"Modalidad: {capacitacion.modalidad}\n"
+        f"Fecha: {capacitacion.fecha}\n"
+        f"Hora: {capacitacion.hora}\n"
+        f"Lugar: {capacitacion.lugar or 'No especificado'}\n\n"
+        "Por favor, revisa la capacitación y realiza la inscripción si corresponde."
+    )
+
+    send_mail(
+        asunto,
+        mensaje_texto,
+        'proyectos77general@gmail.com',
+        destinatarios,
+        fail_silently=False,
+        html_message=mensaje_html
+    )
+
+@login_required
+@user_passes_test(es_coordinador)
+def crear_capacitacion(request):
+    user = request.user
+    coord = user.coordinador  # Coordinador actual
+
+    if request.method == "POST":
+        form = CapacitacionForm(request.POST, coordinador=coord)
+        if form.is_valid():
+            cap = form.save(commit=False)
+            cap.creado_por = coord
+            cap.save()
+            form.save_m2m()
+
+            # Determinar destinatarios según público
+            destinatarios = []
+
+            if cap.publico == "TODOS":
+                # Todos los practicantes
+                practicantes = m.Practicante.objects.all()
+                # Coordinadores que son SUPERVISOR
+                supervisores = m.Coordinador.objects.filter(nivel_acceso="SUPERVISOR")
+                destinatarios = [p.usuario.correo for p in practicantes] + \
+                                [s.usuario.correo for s in supervisores]
+
+            elif cap.publico == "ESPECIFICOS":
+                destinatarios = [p.usuario.correo for p in cap.practicantes.all()]
+
+            elif cap.publico == "AREA" and cap.area:
+                destinatarios = [p.usuario.correo for p in m.Practicante.objects.filter(area=cap.area)]
+
+            elif cap.publico == "TODOS_COORDINADOR":
+                destinatarios = [p.usuario.correo for p in m.Practicante.objects.filter(area__creado_por=coord)]
+
+            destinatarios = list(set(destinatarios))  # eliminar duplicados
+
+            enviar_aviso_capacitacion(cap, destinatarios)
+
+            messages.success(request, "Capacitación creada correctamente.")
+            return redirect("gestion_capacitaciones")
+
+    else:
+        form = CapacitacionForm(coordinador=coord)
+
+    return render(request, "core/crear_capacitacion.html", {"form": form})
+
+@login_required
+@user_passes_test(es_coordinador)
+def editar_capacitacion(request, id):
+    user = request.user
+    coord = user.coordinador
+    cap = get_object_or_404(m.Capacitacion, id=id)
+
+    # Solo quien creó la capacitación puede editar
+    if cap.creado_por != coord:
+        messages.error(request, "No tienes permiso para editar esta capacitación.")
+        return redirect("gestion_capacitaciones")
+
+    if request.method == "POST":
+        form = CapacitacionForm(request.POST, instance=cap, coordinador=coord)
+        if form.is_valid():
+            cap_mod = form.save(commit=False)
+            cap_mod.save()
+            form.save_m2m()
+
+            # Determinar destinatarios según público
+            destinatarios = []
+
+            if cap_mod.publico == "TODOS":
+                practicantes = m.Practicante.objects.all()
+                supervisores = m.Coordinador.objects.filter(nivel_acceso="SUPERVISOR")
+                destinatarios = [p.usuario.correo for p in practicantes] + \
+                                [s.usuario.correo for s in supervisores]
+
+            elif cap_mod.publico == "ESPECIFICOS":
+                destinatarios = [p.usuario.correo for p in cap_mod.practicantes.all()]
+
+            elif cap_mod.publico == "AREA" and cap_mod.area:
+                destinatarios = [p.usuario.correo for p in m.Practicante.objects.filter(area=cap_mod.area)]
+
+            elif cap_mod.publico == "TODOS_COORDINADOR":
+                destinatarios = [p.usuario.correo for p in m.Practicante.objects.filter(area__creado_por=coord)]
+
+            destinatarios = list(set(destinatarios))  # eliminar duplicados
+
+            # Enviar aviso actualizado
+            enviar_aviso_capacitacion(cap_mod, destinatarios)
+
+            messages.success(request, "Capacitación actualizada correctamente.")
+            return redirect("gestion_capacitaciones")
+
+    else:
+        form = CapacitacionForm(instance=cap, coordinador=coord)
+
+    return render(request, "core/editar_capacitacion.html", {
+        "form": form,
+        "capacitacion": cap,
+        "usuario": user
+    })
+
+@login_required
+@user_passes_test(es_coordinador)
+def eliminar_capacitacion(request, id):
+    user = request.user
+    coord = user.coordinador
+    cap = get_object_or_404(m.Capacitacion, id=id)
+
+    # Solo el creador puede eliminar
+    if cap.creado_por != coord:
+        messages.error(request, "No tienes permiso para eliminar esta capacitación.")
+        return redirect("gestion_capacitaciones")
+
+    if request.method == "POST":
+        cap.delete()
+        messages.success(request, "Capacitación eliminada correctamente.")
+        return redirect("gestion_capacitaciones")
+
+    return render(request, "core/eliminar_capacitacion.html", {
+        "capacitacion": cap,
+        "usuario": user
+    })
+
+@login_required
+@user_passes_test(es_coordinador)
+def lista_inscritos_capacitacion(request, id):
+    user = request.user
+    coord = user.coordinador
+    capacitacion = get_object_or_404(m.Capacitacion, id=id)
+
+    # Validar permisos
+    if coord.nivel_acceso != "ADMIN" and capacitacion.creado_por != coord:
+        messages.error(request, "No tienes permiso para ver los inscritos de esta capacitación.")
+        return redirect("gestion_capacitaciones")
+
+    practicantes_inscritos = capacitacion.practicantes.all().order_by('usuario__nombre', 'usuario__apellido')
+
+    # Diccionario de asistencia con valor por defecto
+    asistencia_dict = {}
+    for p in practicantes_inscritos:
+        asistencia = m.AsistenciaCapacitacion.objects.filter(capacitacion=capacitacion, practicante=p).first()
+        if asistencia is None:
+            asistencia = m.AsistenciaCapacitacion(presente=True)
+        asistencia_dict[p.id] = asistencia
+
+    # Calcular totales
+    total_inscritos = practicantes_inscritos.count()
+    total_asistio = sum(1 for a in asistencia_dict.values() if a.presente)
+    total_falto = total_inscritos - total_asistio
+
+    if request.method == "POST":
+        for p in practicantes_inscritos:
+            presente = request.POST.get(f"asistencia_{p.id}") == "True"
+            asistencia, created = m.AsistenciaCapacitacion.objects.get_or_create(
+                capacitacion=capacitacion, practicante=p,
+                defaults={'presente': presente}
+            )
+            if not created:
+                asistencia.presente = presente
+                asistencia.save()
+        messages.success(request, "Asistencias guardadas correctamente.")
+        return redirect('lista_inscritos_capacitacion', id=capacitacion.id)
+
+    return render(request, "core/lista_inscritos_capacitacion.html", {
+        "capacitacion": capacitacion,
+        "practicantes": practicantes_inscritos,
+        "asistencia_dict": asistencia_dict,
+        "usuario": user,
+        "total_inscritos": total_inscritos,
+        "total_asistio": total_asistio,
+        "total_falto": total_falto,
+    })
+
+
+@login_required
+@user_passes_test(es_coordinador)
+def lista_inscritos_capacitacion_pdf(request, id):
+    capacitacion = get_object_or_404(m.Capacitacion, id=id)
+    practicantes_inscritos = capacitacion.practicantes.all().order_by('usuario__nombre', 'usuario__apellido')
+
+    # Diccionario de asistencia con valor por defecto
+    asistencia_dict = {}
+    for p in practicantes_inscritos:
+        asistencia = m.AsistenciaCapacitacion.objects.filter(capacitacion=capacitacion, practicante=p).first()
+        if asistencia is None:
+            asistencia = m.AsistenciaCapacitacion(presente=True)
+        asistencia_dict[p.id] = asistencia
+
+    # Calcular totales
+    total_inscritos = practicantes_inscritos.count()
+    total_asistio = sum(1 for a in asistencia_dict.values() if a.presente)
+    total_falto = total_inscritos - total_asistio
+
+    html_string = render_to_string(
+        "core/lista_inscritos_capacitacion.html",
+        {
+            "capacitacion": capacitacion,
+            "practicantes": practicantes_inscritos,
+            "asistencia_dict": asistencia_dict,
+            "pdf": True,
+            "total_inscritos": total_inscritos,
+            "total_asistio": total_asistio,
+            "total_falto": total_falto,
+        }
+    )
+    pdf_file = HTML(string=html_string, base_url=request.build_absolute_uri()).write_pdf()
+    response = HttpResponse(pdf_file, content_type='application/pdf')
+    response['Content-Disposition'] = f'inline; filename="inscritos_{capacitacion.id}.pdf"'
+    return response
+
+@login_required
+@user_passes_test(es_practicante)
+def capacitaciones_practicante(request):
+    usuario = request.user
+    practicante = usuario.practicante
+    capacitacion_inscrita = None
+
+    if request.method == "POST":
+        capacitacion_id = request.POST.get("capacitacion_id")
+        capacitacion = get_object_or_404(m.Capacitacion, id=capacitacion_id)
+
+        if practicante not in capacitacion.practicantes.all():
+            capacitacion.practicantes.add(practicante)
+
+            # Enviar correo HTML
+            asunto = f"Inscripción confirmada: {capacitacion.titulo}"
+            mensaje_texto = (
+                f"Hola {practicante.usuario.nombre} {practicante.usuario.apellido},\n\n"
+                f"Te has inscrito correctamente a la capacitación: {capacitacion.titulo}\n"
+                f"Fecha: {capacitacion.fecha}\n"
+                f"Hora: {capacitacion.hora}\n"
+                f"Lugar: {capacitacion.lugar}\n\n"
+                "¡Te esperamos!"
+            )
+
+            mensaje_html = f"""
+            <html>
+            <body style="font-family: Arial, sans-serif; background-color: #f4f4f4; padding: 20px;">
+                <div style="max-width: 600px; margin: auto; background: #ffffff; padding: 20px; border-radius: 10px; box-shadow: 0 0 10px rgba(0,0,0,0.1);">
+                    <h2 style="color: #2c3e50;">Inscripción Confirmada</h2>
+                    <p>Hola <strong>{practicante.usuario.nombre} {practicante.usuario.apellido}</strong>,</p>
+                    <p>Te has inscrito correctamente a la capacitación:</p>
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <tr>
+                            <td style="padding: 8px; border: 1px solid #ddd;"><strong>Título</strong></td>
+                            <td style="padding: 8px; border: 1px solid #ddd;">{capacitacion.titulo}</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 8px; border: 1px solid #ddd;"><strong>Fecha</strong></td>
+                            <td style="padding: 8px; border: 1px solid #ddd;">{capacitacion.fecha}</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 8px; border: 1px solid #ddd;"><strong>Hora</strong></td>
+                            <td style="padding: 8px; border: 1px solid #ddd;">{capacitacion.hora}</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 8px; border: 1px solid #ddd;"><strong>Lugar</strong></td>
+                            <td style="padding: 8px; border: 1px solid #ddd;">{capacitacion.lugar}</td>
+                        </tr>
+                    </table>
+                    <p style="margin-top: 20px;">¡Te esperamos!</p>
+                    <p style="color: #888; font-size: 12px;">Este es un correo automático, por favor no respondas.</p>
+                </div>
+            </body>
+            </html>
+            """
+
+            send_mail(
+                asunto,
+                mensaje_texto,
+                'proyectos77general@gmail.com',
+                [practicante.usuario.correo],
+                fail_silently=False,
+                html_message=mensaje_html
+            )
+
+
+        capacitacion_inscrita = capacitacion
+        return render(request, 'core/inscripcion_capacitacion.html', {
+            'capacitacion': capacitacion_inscrita
+        })
+
+    areas_practicante = [practicante.area] if practicante.area else []
+
+    capacitaciones = m.Capacitacion.objects.filter(
+        Q(publico="TODOS") |  # <-- Agregado para todos
+        Q(publico="TODOS_COORDINADOR") |
+        Q(publico="ESPECIFICOS") |
+        (Q(publico="AREA") & Q(area__in=areas_practicante))
+    ).distinct().order_by('-fecha', '-hora')
+
+    return render(request, 'core/inscripcion_capacitacion.html', {
+        'capacitaciones': capacitaciones,
+        'practicante': practicante
+    })

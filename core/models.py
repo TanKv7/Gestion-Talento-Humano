@@ -4,7 +4,6 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from datetime import datetime
 
-# MANAGER PERSONALIZADO
 class UsuarioManager(BaseUserManager):
     def create_user(self, nombre, apellido, correo, password=None, **extra_fields):
         if not correo:
@@ -14,7 +13,6 @@ class UsuarioManager(BaseUserManager):
         nombre = nombre.strip().capitalize()
         apellido = apellido.strip().capitalize()
 
-        # Generar username automático (primera letra del nombre + apellido)
         base_username = (nombre[0] + apellido).lower().replace(" ", "")
         username = base_username
         contador = 1
@@ -29,7 +27,6 @@ class UsuarioManager(BaseUserManager):
             username=username,
             **extra_fields
         )
-
         usuario.set_password(password)
         usuario.save(using=self._db)
         return usuario
@@ -38,21 +35,13 @@ class UsuarioManager(BaseUserManager):
         extra_fields.setdefault("rol", "COORDINADOR")
         extra_fields.setdefault("is_staff", True)
         extra_fields.setdefault("is_superuser", True)
-
-        if extra_fields.get("is_staff") is not True:
-            raise ValueError("El superusuario debe tener is_staff=True.")
-        if extra_fields.get("is_superuser") is not True:
-            raise ValueError("El superusuario debe tener is_superuser=True.")
-
         return self.create_user(nombre, apellido, correo, password, **extra_fields)
 
-# MODELO BASE USUARIO
 class Usuario(AbstractBaseUser, PermissionsMixin):
     ROLES = (
         ("COORDINADOR", "Coordinador"),
         ("PRACTICANTE", "Practicante"),
     )
-
     id = models.AutoField(primary_key=True)
     nombre = models.CharField(max_length=100)
     apellido = models.CharField(max_length=100)
@@ -70,13 +59,11 @@ class Usuario(AbstractBaseUser, PermissionsMixin):
     def __str__(self):
         return f"{self.nombre} {self.apellido} ({self.username}) - {self.rol}"
 
-# COORDINADOR
 class Coordinador(models.Model):
     NIVELES = (
         ("ADMIN", "Administrador General"),
         ("SUPERVISOR", "Supervisor"),
     )
-
     usuario = models.OneToOneField(Usuario, on_delete=models.CASCADE, related_name="coordinador")
     nivel_acceso = models.CharField(max_length=20, choices=NIVELES)
 
@@ -246,7 +233,9 @@ class Asistencia(models.Model):
     )
 
     fecha_hora = models.DateTimeField(
-        verbose_name='Fecha y Hora de la Marca'
+        verbose_name='Fecha y Hora de la Marca',
+        null=True,  # permite nulos
+        blank=True
     )
 
     ubicacion = models.CharField(
@@ -274,17 +263,26 @@ class Asistencia(models.Model):
         return f"{self.practicante.usuario.username} - {self.fecha_hora} - {self.ubicacion} ({self.estado_asistencia})"
 
     def clean(self):
-        """
-        Calcula automáticamente el estado de asistencia según la marca y horario.
-        """
         if self.horario:
             # Solo horarios APROBADOS y tipo JA
             if self.horario.estado != 'APROBADO' or self.horario.tipo_horario.nombre_tipo != 'JA':
                 raise ValidationError("Solo se puede registrar asistencia para horarios JA aprobados.")
 
-            # Comparar el día de la marca con el día del horario
-            dia_marca = self.fecha_hora.strftime('%A').upper()
-            dia_horario = self.horario.dia.upper()
+            # Mapa de días inglés -> español
+            dias_es = {
+                'MONDAY': 'Lunes',
+                'TUESDAY': 'Martes',
+                'WEDNESDAY': 'Miércoles',
+                'THURSDAY': 'Jueves',
+                'FRIDAY': 'Viernes',
+                'SATURDAY': 'Sábado',
+                'SUNDAY': 'Domingo',
+            }
+
+            dia_marca = dias_es[self.fecha_hora.strftime('%A').upper()]
+            dia_horario = self.horario.dia
+
+            # Si no es el día correcto, marcar AUSENTE
             if dia_marca != dia_horario:
                 self.estado_asistencia = 'AUSENTE'
                 return
@@ -294,25 +292,129 @@ class Asistencia(models.Model):
             hora_entrada = self.horario.hora_entrada
             hora_salida = self.horario.hora_salida
 
-            # Determinar si la marca es entrada o salida
+            # Comparación para determinar entrada o salida
             diferencia_entrada = abs(datetime.combine(datetime.today(), hora_marca) -
-                                     datetime.combine(datetime.today(), hora_entrada))
+                                    datetime.combine(datetime.today(), hora_entrada))
             diferencia_salida = abs(datetime.combine(datetime.today(), hora_marca) -
                                     datetime.combine(datetime.today(), hora_salida))
 
             if diferencia_entrada <= diferencia_salida:
                 # Marca de entrada
-                if hora_marca <= hora_entrada:
-                    self.estado_asistencia = 'PRESENTE'
-                else:
-                    self.estado_asistencia = 'TARDANZA'
+                self.estado_asistencia = 'PRESENTE' if hora_marca <= hora_entrada else 'TARDANZA'
             else:
                 # Marca de salida
-                if hora_marca >= hora_salida:
-                    self.estado_asistencia = 'PRESENTE'
-                else:
-                    self.estado_asistencia = 'SALIDA_ANTICIPADA'
+                self.estado_asistencia = 'PRESENTE' if hora_marca >= hora_salida else 'SALIDA_ANTICIPADA'
 
     def save(self, *args, **kwargs):
-        self.clean()  # Calcula estado antes de guardar
+        # Filtrar registros existentes del mismo bloque/día, incluyendo ausentes automáticos
+        qs = Asistencia.objects.filter(
+            practicante=self.practicante,
+            horario=self.horario,
+            fecha_hora__date=self.fecha_hora.date()
+        )
+        
+        # Excluir solo este registro si se está actualizando
+        if self.id:
+            qs = qs.exclude(id=self.id)
+
+        # Validación: máximo 2 registros por bloque/día
+        if qs.count() >= 2:
+            raise ValidationError(
+                f"Ya existen {qs.count()} registros de asistencia para {self.practicante.usuario.username} "
+                f"en el bloque {self.horario.bloque} del día {self.fecha_hora.date()}. Solo se permiten 2."
+            )
+
+        # Calcula estado antes de guardar
+        self.clean()
         super().save(*args, **kwargs)
+
+
+class Capacitacion(models.Model):
+    MODALIDADES = (
+        ("PRESENCIAL", "Presencial"),
+        ("VIRTUAL", "Virtual"),
+    )
+
+    TIPOS_PUBLICO = (
+        ("ESPECIFICOS", "Practicantes específicos"),
+        ("TODOS_COORDINADOR", "Todos los practicantes registrados por el coordinador"),
+        ("AREA", "Practicantes de un área específica"),
+        ("TODOS", "Todos los practicantes y coordinadores (supervisor) existentes"),
+    )
+
+    titulo = models.CharField(max_length=200)
+    ponente = models.CharField(max_length=150)
+    modalidad = models.CharField(max_length=20, choices=MODALIDADES)
+
+    fecha = models.DateField()
+    hora = models.TimeField()
+    lugar = models.CharField(max_length=200, blank=True, null=True)
+
+    publico = models.CharField(max_length=30, choices=TIPOS_PUBLICO)
+
+    # Público específico
+    practicantes = models.ManyToManyField(
+        'Practicante',
+        blank=True,
+        related_name="capacitaciones_recibidas"
+    )
+
+    # Si público = AREA
+    area = models.ForeignKey(
+        'Area',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="capacitaciones_area"
+    )
+
+    descripcion = models.TextField(blank=True, null=True)
+
+    creado_por = models.ForeignKey(
+        'Coordinador',
+        on_delete=models.CASCADE,
+        related_name="capacitaciones_creadas"
+    )
+
+    creado_en = models.DateTimeField(auto_now_add=True)
+    actualizado_en = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Capacitación"
+        verbose_name_plural = "Capacitaciones"
+        ordering = ['-fecha', '-hora']
+
+    def __str__(self):
+        return f"{self.titulo} ({self.modalidad})"
+
+    def nombre_coordinador(self):
+        """
+        Devuelve el nombre completo del coordinador que creó la capacitación.
+        Retorna 'No asignado' si no existe.
+        """
+        if self.creado_por and self.creado_por.usuario:
+            return f"{self.creado_por.usuario.nombre} {self.creado_por.usuario.apellido}".strip()
+        return "No asignado"
+
+class AsistenciaCapacitacion(models.Model):
+    capacitacion = models.ForeignKey(
+        'Capacitacion',
+        on_delete=models.CASCADE,
+        related_name='asistencias'
+    )
+    practicante = models.ForeignKey(
+        'Practicante',
+        on_delete=models.CASCADE,
+        related_name='asistencias_capacitacion'
+    )
+    presente = models.BooleanField(default=False)
+    registrado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Asistencia a Capacitación"
+        verbose_name_plural = "Asistencias a Capacitaciones"
+        unique_together = ('capacitacion', 'practicante')  # evita duplicados
+
+    def __str__(self):
+        status = "Presente" if self.presente else "Ausente"
+        return f"{self.practicante.usuario.nombre} - {self.capacitacion.titulo} ({status})"

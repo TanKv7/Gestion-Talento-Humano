@@ -1,0 +1,286 @@
+{% extends 'core/base_practicante.html' %}
+{% load static %}
+
+{% block title %}Capacitaciones{% endblock %}
+
+{% block extra_css %}
+<style>
+/* Mejoras de estilo generales */
+.page-content {
+    min-height: calc(100vh - 100px);
+    padding: 40px 20px;
+    background-color: #f8f9fa;
+}
+
+/* Confirmación */
+.confirmation-box {
+    background-color: white;
+    padding: 50px 30px;
+    border-radius: 12px;
+    box-shadow: 0 8px 25px rgba(0,0,0,0.12);
+    max-width: 500px;
+    margin: 0 auto;
+    text-align: center;
+}
+
+.confirmation-title {
+    color: #4069F5;
+    font-size: 2rem;
+    font-weight: bold;
+    margin-bottom: 15px;
+}
+
+.training-name {
+    font-weight: bold;
+    color: #333;
+    margin: 15px 0;
+}
+
+.btn-volver {
+    background-color: #4069F5;
+    color: white;
+    border: none;
+    font-weight: bold;
+    padding: 10px 35px;
+    border-radius: 6px;
+    transition: background 0.2s;
+}
+
+.btn-volver:hover {
+    background-color: #335cdb;
+}
+
+/* Carrusel de tarjetas */
+.carousel-wrapper {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.carousel-container {
+    overflow-x: auto;
+    scroll-behavior: smooth;
+    display: flex;
+    gap: 25px;
+    padding: 20px 40px; /* padding interno más amplio */
+    max-width: 100%; /* ahora ocupa casi todo el ancho */
+    margin: 0 auto;
+}
+
+.carousel-container::-webkit-scrollbar {
+    display: none;
+}
+
+/* Botones de flecha */
+.carousel-btn {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    background-color: rgba(64,105,245,0.8);
+    border: none;
+    color: white;
+    font-size: 1.5rem;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    cursor: pointer;
+    z-index: 10;
+    transition: background 0.2s;
+}
+.carousel-btn:hover {
+    background-color: rgba(64,105,245,1);
+}
+.carousel-btn-left {
+    left: 0;
+}
+.carousel-btn-right {
+    right: 0;
+}
+
+/* Tarjetas de capacitaciones */
+.card-training {
+    flex: 0 0 400px; 
+    border-radius: 12px;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.08);
+    transition: transform 0.2s, box-shadow 0.2s;
+    display: flex;
+    flex-direction: column;
+}
+
+.card-training:hover {
+    transform: translateY(-5px);
+    box-shadow: 0 10px 25px rgba(0,0,0,0.15);
+}
+
+.card-training .card-body {
+    padding: 25px; /* más padding interno */
+}
+
+.tag-presencial {
+    display: inline-block;
+    padding: 5px 16px;
+    border-radius: 20px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    margin-bottom: 15px;
+    color: white;
+}
+
+/* Diferenciar modalidad */
+.tag-presencial.presencial { background-color: #4069F5; }
+.tag-presencial.virtual { background-color: #28a745; }
+
+.training-title {
+    font-size: 1.3rem;
+    font-weight: bold;
+    color: #333;
+    margin-bottom: 12px;
+}
+
+.instructor-name {
+    font-weight: 600;
+    color: #4069F5;
+    margin-bottom: 12px;
+}
+
+.card-text {
+    margin-bottom: 12px;
+}
+
+.btn-inscribirse {
+    background-color: #4069F5;
+    color: white;
+    font-weight: bold;
+    padding: 12px 0;
+    border-radius: 6px;
+    border: none;
+    transition: background 0.2s;
+}
+.btn-inscribirse:hover {
+    background-color: #335cdb;
+}
+.btn-inscribirse:disabled {
+    background-color: #ccc;
+    cursor: not-allowed;
+}
+.desc-toggle {
+    color: #4069F5;
+    cursor: pointer;
+    font-weight: bold;
+    margin-left: 5px;
+    font-size: 1.1rem;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+
+{% if capacitacion %}
+<!-- Confirmación de inscripción -->
+<div class="page-content">
+    <div class="confirmation-box">
+        <svg xmlns="http://www.w3.org/2000/svg" width="60" height="60" fill="#28a745" class="mb-3" viewBox="0 0 16 16">
+            <path d="M16 2L6 14l-4-4" stroke="green" stroke-width="2" fill="none"/>
+        </svg>
+        <h2 class="confirmation-title">Inscripción realizada</h2>
+        <p>Te has inscrito en:</p>
+        <p class="training-name">{{ capacitacion.titulo }}</p>
+        <p class="text-muted small">Recibirás una notificación por correo</p>
+        <button class="btn btn-volver" onclick="window.location.href='{% url 'capacitaciones_practicante' %}'">
+            Volver
+        </button>
+    </div>
+</div>
+
+{% else %}
+<!-- Lista de capacitaciones disponibles -->
+<div class="page-content py-5">
+    <div class="container">
+        <h1 class="mb-4 display-6 text-center fw-bold">Capacitaciones</h1>
+
+        {% if capacitaciones %}
+        <div class="carousel-wrapper">
+            <button class="carousel-btn carousel-btn-left" onclick="scrollCarousel(-1)">&#8592;</button>
+            <div class="carousel-container">
+                {% for c in capacitaciones %}
+                <div class="card card-training p-3">
+                    <div class="card-body d-flex flex-column">
+                        <span class="tag-presencial {% if c.modalidad == 'PRESENCIAL' %}presencial{% else %}virtual{% endif %}">
+                            {{ c.modalidad }}
+                        </span>
+                        <h5 class="training-title">{{ c.titulo }}</h5>
+                        <p class="instructor-name">Impartida por {{ c.ponente }}</p>
+                        <p class="card-text mb-3">
+                            {% if c.descripcion|length > 120 %}
+                                <span class="desc-short">{{ c.descripcion|truncatechars:120 }}</span>
+                                <span class="desc-full d-none">{{ c.descripcion }}</span>
+                                <span class="desc-toggle">+</span>
+                            {% else %}
+                                {{ c.descripcion }}
+                            {% endif %}
+                        </p>
+                        <p class="card-text small mb-4">
+                            <strong>Fecha:</strong> {{ c.fecha|date:"d \d\e F Y" }} <br>
+                            <strong>Hora:</strong> {{ c.hora|time:"H:i a" }} <br>
+                            <strong>Lugar:</strong> {{ c.lugar }}
+                        </p>
+                        <div class="mt-auto">
+                            <form method="POST">
+                                {% csrf_token %}
+                                <input type="hidden" name="capacitacion_id" value="{{ c.id }}">
+                                <button type="submit" class="btn btn-inscribirse w-100"
+                                    {% if practicante in c.practicantes.all %}disabled{% endif %}>
+                                    {% if practicante in c.practicantes.all %}Inscrito{% else %}Inscribirse{% endif %}
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            <button class="carousel-btn carousel-btn-right" onclick="scrollCarousel(1)">&#8594;</button>
+        </div>
+        {% else %}
+        <!-- Mensaje de no capacitaciones -->
+        <div class="page-content d-flex justify-content-center align-items-center" style="min-height: 50vh;">
+            <div class="no-capacitaciones-box text-center p-5 rounded shadow-sm" style="background-color: #ffffff; max-width: 400px;">
+                <svg xmlns="http://www.w3.org/2000/svg" width="60" height="60" fill="#ccc" class="mb-3" viewBox="0 0 16 16">
+                    <path d="M8 0a8 8 0 1 0 8 8A8 8 0 0 0 8 0zm1 11H7v-1h2zm0-2H7V4h2z"/>
+                </svg>
+                <p class="text-muted mb-0">No hay capacitaciones disponibles por el momento.</p>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function scrollCarousel(direction) {
+    const container = document.querySelector('.carousel-container');
+    const scrollAmount = 320; // ancho aproximado de tarjeta + gap
+    container.scrollBy({ left: scrollAmount * direction, behavior: 'smooth' });
+}
+
+// Toggle descripción completa con "+"
+document.addEventListener('DOMContentLoaded', () => {
+    const toggles = document.querySelectorAll('.desc-toggle');
+    toggles.forEach(t => {
+        t.addEventListener('click', () => {
+            const parent = t.parentElement;
+            const shortDesc = parent.querySelector('.desc-short');
+            const fullDesc = parent.querySelector('.desc-full');
+
+            shortDesc.classList.toggle('d-none');
+            fullDesc.classList.toggle('d-none');
+
+            // Cambia "+" a "-" al expandir
+            t.textContent = t.textContent === '+' ? '-' : '+';
+        });
+    });
+});
+</script>
+{% endblock %}

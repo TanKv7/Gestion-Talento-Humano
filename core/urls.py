@@ -38,11 +38,23 @@ urlpatterns = [
 
      # Gestión de Asistencia
     path('gestion-asistencias/', views.detalle_asistencias, name='detalle_asistencias'),
+    path('gestion-asistencias/pdf/', views.detalle_asistencias_pdf, name='detalle_asistencias_pdf'),
 
      # Asistencia del practicante
     path('asistencia/', views.asistencia, name='asistencia'),
     path('asistencia/registrar_asistencia/', views.registrar_asistencia, name='registrar_asistencia'),
     path('asistencias-por-dia/', views.asistencias_por_dia, name='asistencias_por_dia'),
+
+    # Gestión de Capacitaciones
+    path('gestion-capacitaciones/', views.gestion_capacitaciones, name='gestion_capacitaciones'),
+    path('gestion-capacitaciones/crear/', views.crear_capacitacion, name='crear_capacitacion'),
+    path('gestion-capacitaciones/editar/<int:id>/', views.editar_capacitacion, name='editar_capacitacion'),
+    path('gestion-capacitaciones/eliminar/<int:id>/', views.eliminar_capacitacion, name='eliminar_capacitacion'),
+    path('gestion-capacitaciones/inscritos/<int:id>/', views.lista_inscritos_capacitacion, name='lista_inscritos_capacitacion'),
+    path('gestion-capacitaciones/inscritos/<int:id>/pdf/', views.lista_inscritos_capacitacion_pdf, name='lista_inscritos_capacitacion_pdf'),
+
+     # Capacitacion del practicante
+    path('capacitaciones/', views.capacitaciones_practicante, name='capacitaciones_practicante'),
 
      # Configuración
     path('configuracion/', views.configuracion, name='configuracion'),

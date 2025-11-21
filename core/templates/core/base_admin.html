@@ -163,8 +163,8 @@
 
                     <!-- 🔹 Capacitaciones -->
                     <li class="nav-item">
-                        <a href="" 
-                        class="nav-link {% if request.resolver_match.url_name == 'capacitaciones' %}active{% endif %}">
+                        <a href="{% url 'gestion_capacitaciones' %}" 
+                        class="nav-link {% if request.resolver_match.url_name == 'gestion_capacitaciones' %}active{% endif %}">
                             <i class="nav-icon fas fa-chalkboard-teacher"></i>
                             <p>Capacitaciones</p>
                         </a>

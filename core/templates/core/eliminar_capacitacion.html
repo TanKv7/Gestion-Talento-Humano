@@ -1,0 +1,42 @@
+{% extends 'core/base_admin.html' %}
+
+{% block title %}Eliminar Capacitación{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+
+    <h2 class="mb-4 text-danger">Eliminar Capacitación</h2>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-body">
+
+            <p>¿Estás seguro de que deseas eliminar la capacitación:</p>
+
+            <h4 class="fw-bold">{{ capacitacion.titulo }}</h4>
+
+            <p class="text-muted">
+                <strong>Ponente:</strong> {{ capacitacion.ponente }} <br>
+                <strong>Fecha:</strong> {{ capacitacion.fecha }} <br>
+                <strong>Hora:</strong> {{ capacitacion.hora }}
+            </p>
+
+            <form method="POST">
+                {% csrf_token %}
+                
+                <div class="mt-4 d-flex justify-content-between">
+                    <a href="{% url 'gestion_capacitaciones' %}" class="btn btn-secondary">
+                        Cancelar
+                    </a>
+
+                    <button type="submit" class="btn btn-danger">
+                        Eliminar
+                    </button>
+                </div>
+
+            </form>
+
+        </div>
+    </div>
+
+</div>
+{% endblock %}

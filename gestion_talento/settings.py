@@ -29,7 +29,7 @@ ALLOWED_HOSTS = ['*']
 CSRF_TRUSTED_ORIGINS = [
     'https://8080-cs-837855331998-default.cs-us-east1-vpcf.cloudshell.dev',
     'https://8000-cs-837855331998-default.cs-us-east1-vpcf.cloudshell.dev',
-    'https://d2d7cb1c73f4.ngrok-free.app',
+    'https://fa9729570232.ngrok-free.app',
     
 ]
 
@@ -42,8 +42,8 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-    'core',
     'widget_tweaks',
+    'core.apps.CoreConfig',
 ]
 
 MIDDLEWARE = [

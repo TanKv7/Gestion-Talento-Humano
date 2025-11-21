@@ -1,0 +1,177 @@
+{% extends 'core/base_admin.html' %}
+{% load static %}
+{% load my_filters %}
+
+{% block title %}Lista de Inscritos{% endblock %}
+
+{% block extra_head %}
+<style>
+    .card-header {
+        background-color: #4069F5 !important;
+        color: #fff;
+    }
+    .btn-primary, .btn-info {
+        background-color: #4069F5 !important;
+        border-color: #4069F5 !important;
+    }
+    .badge-coordinador {
+        display: inline-block;
+        padding: 0.35em 0.65em;
+        font-size: 0.85rem;
+        font-weight: 500;
+        line-height: 1;
+        color: #fff;
+        background-color: #4069F5;
+        border-radius: 0.35rem;
+        text-align: center;
+        white-space: nowrap;
+    }
+    .badge-success {
+        background-color: #198754 !important;
+    }
+    .badge-danger {
+        background-color: #dc3545 !important;
+    }
+    .table-hover tbody tr:hover {
+        background-color: #f1f5f9;
+    }
+    .table-responsive {
+        margin-top: 1rem;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container mt-5">
+
+    <!-- Espacio arriba de los botones -->
+    <div class="mt-3"></div>
+
+    <!-- Botones Regresar y Descargar PDF -->
+    {% if not pdf %}
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <a href="{% url 'gestion_capacitaciones' %}" class="btn btn-secondary">
+            <i class="fas fa-arrow-left me-1"></i> Regresar
+        </a>
+        <a href="{% url 'lista_inscritos_capacitacion_pdf' capacitacion.id %}" class="btn btn-info">
+            <i class="fas fa-file-pdf me-1"></i> Descargar PDF
+        </a>
+    </div>
+    {% endif %}
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header">
+            <h2 class="h5 mb-0">Inscritos: {{ capacitacion.titulo }}</h2>
+        </div>
+        <div class="card-body">
+            <p class="mb-1"><strong>Ponente:</strong> {{ capacitacion.ponente }}</p>
+            <p class="mb-1"><strong>Fecha:</strong> {{ capacitacion.fecha|date:"d \\d\\e F \\d\\e Y" }}</p>
+            <p class="mb-3"><strong>Hora:</strong> {{ capacitacion.hora|time:"H:i" }}</p>
+
+            {% if practicantes %}
+            <!-- Resumen de estado -->
+            <div class="row mb-4">
+                <div class="col-md-4">
+                    <div class="alert alert-primary text-center mb-0">
+                        <strong>Total inscritos:</strong> {{ total_inscritos }}
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="alert alert-success text-center mb-0">
+                        <strong>Asistieron:</strong> {{ total_asistio }}
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="alert alert-danger text-center mb-0">
+                        <strong>Faltaron:</strong> {{ total_falto }}
+                    </div>
+                </div>
+            </div>
+
+            {% if not pdf %}
+            <form method="POST">
+                {% csrf_token %}
+            {% endif %}
+
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead class="bg-light">
+                        <tr>
+                            <th>#</th>
+                            <th>Nombre</th>
+                            <th>Correo</th>
+                            <th>Área</th>
+                            <th>Coordinador</th>
+                            <th>Asistencia</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for p in practicantes %}
+                        <tr>
+                            <td>{{ forloop.counter }}</td>
+                            <td>{{ p.usuario.nombre }} {{ p.usuario.apellido }}</td>
+                            <td>{{ p.usuario.correo }}</td>
+                            <td>
+                                {% if p.area %}
+                                    {{ p.area.nombre }}
+                                {% else %}
+                                    <span class="text-muted">No asignada</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if p.area and p.area.creado_por %}
+                                    <span class="badge-coordinador">
+                                        {{ p.area.creado_por.usuario.nombre }} {{ p.area.creado_por.usuario.apellido }}
+                                    </span>
+                                {% else %}
+                                    <span class="text-muted">No asignado</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% with asistencia=asistencia_dict|get_item:p.id %}
+                                    {% if pdf %}
+                                        {% if asistencia and asistencia.presente %}
+                                            <span class="badge badge-success">Asistió</span>
+                                        {% else %}
+                                            <span class="badge badge-danger">Faltó</span>
+                                        {% endif %}
+                                    {% else %}
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" 
+                                                name="asistencia_{{ p.id }}" id="asistio_{{ p.id }}" value="True"
+                                                {% if asistencia and asistencia.presente %}checked{% endif %}>
+                                            <label class="form-check-label" for="asistio_{{ p.id }}">Asistió</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" 
+                                                name="asistencia_{{ p.id }}" id="falto_{{ p.id }}" value="False"
+                                                {% if asistencia and not asistencia.presente %}checked{% endif %}>
+                                            <label class="form-check-label" for="falto_{{ p.id }}">Faltó</label>
+                                        </div>
+                                    {% endif %}
+                                {% endwith %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            {% if not pdf %}
+            <div class="mt-3 text-end">
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-save me-1"></i> Guardar Asistencias
+                </button>
+            </div>
+            </form>
+            {% endif %}
+
+            {% else %}
+            <div class="alert alert-info text-center">
+                No hay practicantes inscritos en esta capacitación.
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}
