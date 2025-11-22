@@ -29,7 +29,7 @@ ALLOWED_HOSTS = ['*']
 CSRF_TRUSTED_ORIGINS = [
     'https://8080-cs-837855331998-default.cs-us-east1-vpcf.cloudshell.dev',
     'https://8000-cs-837855331998-default.cs-us-east1-vpcf.cloudshell.dev',
-    'https://fa9729570232.ngrok-free.app',
+    'https://1ef0ff90a8a8.ngrok-free.app',
     
 ]
 

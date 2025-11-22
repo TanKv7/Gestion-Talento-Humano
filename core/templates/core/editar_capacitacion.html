@@ -80,8 +80,16 @@
 
 </div>
 
-<!-- JS para mostrar/ocultar campos según público -->
+<!-- jQuery (opcional, si quieres usarlo) -->
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+
+<!-- Flatpickr -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/es.js"></script> <!-- Locale español -->
+
 <script>
+    // Mostrar/ocultar campos según público
     const publicoRadios = document.querySelectorAll('input[name="publico"]');
     const divArea = document.getElementById('div-area');
     const divPracticantes = document.getElementById('div-practicantes');
@@ -104,8 +112,15 @@
         radio.addEventListener('change', toggleCampos);
     });
 
-    // Inicializar al cargar la página
+    // Inicializar visibilidad
     toggleCampos();
+
+    // Inicializar Flatpickr en el campo de fecha con español
+    flatpickr("#id_fecha", {
+        dateFormat: "d/m/Y",  // Formato dd/mm/yyyy
+        locale: "es",          // Idioma español
+        allowInput: true       // Permite escribir la fecha manualmente
+    });
 </script>
 
 {% endblock %}

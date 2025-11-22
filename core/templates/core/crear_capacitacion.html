@@ -80,10 +80,18 @@
 
 </div>
 
+<!-- jQuery -->
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+
+<!-- Flatpickr -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/es.js"></script> <!-- Locale español -->
+
 <script>
 $(document).ready(function() {
 
+    // Mostrar/ocultar campos según público
     function toggleCampos() {
         var publico = $("input[name='publico']:checked").val();
 
@@ -105,6 +113,13 @@ $(document).ready(function() {
     // Detectar cambio de radio
     $("input[name='publico']").change(function() {
         toggleCampos();
+    });
+
+    // Inicializar Flatpickr para el campo de fecha en español
+    flatpickr("#id_fecha", {
+        dateFormat: "d/m/Y",  // Formato dd/mm/yyyy
+        locale: "es",          // Idioma español
+        allowInput: true       // Permite escribir manualmente la fecha
     });
 });
 </script>

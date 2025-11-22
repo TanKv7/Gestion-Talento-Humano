@@ -1,4 +1,5 @@
 import string, random
+from datetime import datetime
 from django import forms
 from django.core.mail import send_mail
 from .models import Usuario, Coordinador, Practicante, Area, Horario, TipoHorario, Capacitacion
@@ -507,10 +508,19 @@ class CapacitacionForm(forms.ModelForm):
             'ponente': forms.TextInput(attrs={'class': 'form-control'}),
             'modalidad': forms.Select(attrs={'class': 'form-control'}),
             'lugar': forms.TextInput(attrs={'class': 'form-control'}),
-            'fecha': forms.DateInput(attrs={'type': 'date', 'class': 'form-control'}),
+            'fecha': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'dd/mm/yyyy'}),
             'hora': forms.TimeInput(attrs={'type': 'time', 'class': 'form-control'}),
             'descripcion': forms.Textarea(attrs={'class': 'form-control', 'rows': 3}),
         }
+    def clean_fecha(self):
+        fecha_str = self.cleaned_data.get('fecha')
+        try:
+            # Convertimos de dd/mm/yyyy a date
+            fecha = datetime.strptime(fecha_str, '%d/%m/%Y').date()
+        except ValueError:
+            raise forms.ValidationError("La fecha debe estar en formato dd/mm/yyyy.")
+        return fecha
+
     def __init__(self, *args, **kwargs):
         coordinador = kwargs.pop('coordinador', None)  # extraer de kwargs
         super().__init__(*args, **kwargs)  # pasar lo demás a ModelForm

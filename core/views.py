@@ -336,10 +336,9 @@ def home_practicante(request):
     # CAPACITACIONES
     # ------------------------------
     directas = practicante.capacitaciones_recibidas.all()
-    por_area = m.Capacitacion.objects.filter(area=practicante.area)
-    generales = m.Capacitacion.objects.filter(publico__in=["TODOS", "TODOS_COORDINADOR"])
-    from itertools import chain
-    capacitaciones_visibles = list({c.id: c for c in chain(directas, por_area, generales)}.values())
+
+    # Solo mostrar capacitaciones en las que él está inscrito
+    capacitaciones_visibles = list(directas)
 
     # Diccionario de asistencias por capacitación usando 'presente'
     asistencias_cap_dict = {a.capacitacion_id: a for a in practicante.asistencias_capacitacion.all()}
@@ -347,7 +346,7 @@ def home_practicante(request):
     total_capacitaciones = len(capacitaciones_visibles)
     capacitaciones_asistidas = sum(1 for a in asistencias_cap_dict.values() if a.presente)
     faltas_capacitaciones = total_capacitaciones - capacitaciones_asistidas
-    tiene_problemas_cap = (total_capacitaciones == 0 or faltas_capacitaciones > 0)
+    tiene_problemas_cap = (total_capacitaciones > 0 and faltas_capacitaciones > 0)
 
     # ------------------------------
     # HORAS JA ACUMULADAS
@@ -1528,7 +1527,7 @@ def registrar_asistencia(request):
 
         for h in bloques_ja_hoy:
             # Eliminar AUSENTE automático previo del mismo bloque y día
-            Asistencia.objects.filter(
+            m.Asistencia.objects.filter(
                 practicante=practicante,
                 horario=h,
                 fecha_hora__date=fecha_hora.date(),

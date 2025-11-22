@@ -1,14 +1,13 @@
 {% extends 'core/base_practicante.html' %}
-
-{% load my_filters %} 
+{% load my_filters %}
 
 {% block title %}Inicio | Practicante{% endblock %}
 
 {% block extra_css %}
 <style>
 .container-main {
-    width: 96%; 
-    margin: 0 auto; 
+    width: 96%;
+    margin: 0 auto;
     padding: 20px 0;
 }
 
@@ -29,15 +28,21 @@
 
 /* Estadísticas */
 .stat-card {
-    padding: 18px;
+    height: 130px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+
     text-align: center;
-    border-radius: 0.65rem;
-    min-height: 110px;
+
+    border: 1px solid #d0d0d0;   /* 🔹 Borde uniforme */
+    border-radius: 10px;         /* 🔹 Bordes redondeados */
 }
 .stat-title { color: #374151; }
 .stat-value {
     font-size: 1.6rem;
-    font-weight: 500 !important; /* semi-negrita */
+    font-weight: 500 !important;
     margin-top: 6px;
 }
 
@@ -54,10 +59,20 @@
     color: #1f2937;
 }
 
+/* Gráficos */
 .chart-card .card-body {
     min-height: 320px;
 }
 
+/* Gráfico capacitaciones */
+.cap-chart-card .card-body {
+    height: 320px !important;
+}
+#capacitacionesChart {
+    max-height: 260px !important;
+}
+
+/* Tablas */
 .table-hover tbody tr:hover {
     background-color: rgba(0, 123, 255, 0.05);
 }
@@ -87,40 +102,47 @@
     </form>
 
     <!-- Sección Asistencia -->
-    <h4 class="section-title">Mi Asistencia</h4>
-    <div class="row g-3 mb-3">
-        <div class="col-lg-2 col-md-6">
-            <div class="stat-card stat-green">
-                <div class="stat-title">Asistencias</div>
-                <div class="stat-value">{{ total_asistencias|default:"0" }}</div>
-            </div>
-        </div>
-        <div class="col-lg-2 col-md-6">
-            <div class="stat-card stat-yellow">
-                <div class="stat-title">Tardanzas</div>
-                <div class="stat-value">{{ tardanzas|default:"0" }}</div>
-            </div>
-        </div>
-        <div class="col-lg-2 col-md-6">
-            <div class="stat-card stat-red">
-                <div class="stat-title">Faltas</div>
-                <div class="stat-value">{{ faltas|default:"0" }}</div>
-            </div>
-        </div>
-        <div class="col-lg-2 col-md-6">
-            <div class="stat-card stat-blue">
-                <div class="stat-title">Salidas anticipadas</div>
-                <div class="stat-value">{{ salidas_anticipadas|default:"0" }}</div>
-            </div>
-        </div>
+    <h4 class="section-title text-center">Mi Asistencia</h4>
 
-        <!-- Card Horas JA -->
-        <div class="col-lg-3 col-md-6">
-            <div class="stat-card stat-blue">
-                <div class="stat-title">Horas JA acumuladas</div>
-                <div class="stat-value">{{ horas_semanales|default:"0" }} h</div>
-                <small class="text-muted">Cumplimiento: {{ cumplimiento_horas|default:"0" }}%</small>
+    <div class="d-flex justify-content-center">
+        <div class="row g-3 mb-3 justify-content-center" style="width: 1400px;">
+
+            <div class="col-lg-2 col-md-6">
+                <div class="stat-card stat-green">
+                    <div class="stat-title">Asistencias</div>
+                    <div class="stat-value">{{ total_asistencias }}</div>
+                </div>
             </div>
+
+            <div class="col-lg-2 col-md-6">
+                <div class="stat-card stat-yellow">
+                    <div class="stat-title">Tardanzas</div>
+                    <div class="stat-value">{{ tardanzas }}</div>
+                </div>
+            </div>
+
+            <div class="col-lg-2 col-md-6">
+                <div class="stat-card stat-red">
+                    <div class="stat-title">Faltas</div>
+                    <div class="stat-value">{{ faltas }}</div>
+                </div>
+            </div>
+
+            <div class="col-lg-2 col-md-6">
+                <div class="stat-card stat-blue">
+                    <div class="stat-title">Salidas anticipadas</div>
+                    <div class="stat-value">{{ salidas_anticipadas }}</div>
+                </div>
+            </div>
+
+            <div class="col-lg-3 col-md-6">
+                <div class="stat-card stat-blue">
+                    <div class="stat-title">Horas JA acumuladas</div>
+                    <div class="stat-value">{{ horas_semanales }} h</div>
+                    <small class="text-muted">Cumplimiento: {{ cumplimiento_horas }}%</small>
+                </div>
+            </div>
+
         </div>
     </div>
 
@@ -131,17 +153,17 @@
                 <h6 class="mb-0">Puntualidad</h6>
                 <small class="text-muted">Este mes</small>
             </div>
-            <div class="fs-3 fw-bold">{{ puntualidad|default:"0" }}%</div>
+            <div class="fs-3 fw-bold">{{ puntualidad }}%</div>
         </div>
     </div>
 
-    <!-- Gráfico: Asistencia por día -->
+    <!-- Gráfico Asistencia por Día -->
     <div class="row mb-4">
         <div class="col-12">
             <div class="card chart-card">
                 <div class="card-header">Asistencia por día</div>
                 <div class="card-body">
-                    {% if labels_asistencia and labels_asistencia|length > 0 %}
+                    {% if labels_asistencia %}
                         <canvas id="asistenciaDiaChart"></canvas>
                     {% else %}
                         <div class="text-center text-muted mt-4">Sin datos disponibles</div>
@@ -158,36 +180,39 @@
             <div class="card text-center">
                 <div class="card-body">
                     <div class="text-muted">Inscritas</div>
-                    <div class="h4">{{ total_capacitaciones|default:"0" }}</div>
+                    <div class="h4">{{ total_capacitaciones }}</div>
                 </div>
             </div>
         </div>
+
         <div class="col-lg-4 col-md-6">
             <div class="card text-center">
                 <div class="card-body">
                     <div class="text-muted">Asistidas</div>
-                    <div class="h4">{{ capacitaciones_asistidas|default:"0" }}</div>
+                    <div class="h4">{{ capacitaciones_asistidas }}</div>
                 </div>
             </div>
         </div>
+
         <div class="col-lg-4 col-md-6">
             <div class="card text-center">
                 <div class="card-body">
                     <div class="text-muted">Faltas</div>
-                    <div class="h4">{{ faltas_capacitaciones|default:"0" }}</div>
+                    <div class="h4">{{ faltas_capacitaciones }}</div>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- Pie: Participación en capacitaciones -->
+    <!-- Gráfico Participación en Capacitaciones -->
     <div class="row mb-4">
         <div class="col-12">
-            <div class="card">
+            <div class="card cap-chart-card">
                 <div class="card-header">Participación en capacitaciones</div>
                 <div class="card-body">
-                    <canvas id="capacitacionesPie"></canvas>
-                    {% if total_capacitaciones == 0 and capacitaciones_asistidas == 0 and faltas_capacitaciones == 0 %}
+                    {% if total_capacitaciones > 0 %}
+                        <canvas id="capacitacionesChart"></canvas>
+                    {% else %}
                         <div class="text-center text-muted mt-3">Sin datos disponibles</div>
                     {% endif %}
                 </div>
@@ -195,7 +220,7 @@
         </div>
     </div>
 
-    <!-- Tabla de detalle de capacitaciones -->
+    <!-- Tabla Capacitaciones -->
     <div class="row mb-4">
         <div class="col-12">
             <div class="card">
@@ -245,7 +270,6 @@
         </div>
     </div>
 
-    <!-- Alerta -->
     {% if tiene_problemas_cap %}
     <div class="alert alert-warning mt-4">
         <strong>Atención:</strong> Se detectaron irregularidades en tus capacitaciones.
@@ -257,9 +281,10 @@
 
 {% block extra_js %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
 <script>
-/* --- Gráfico asistencia --- */
-{% if labels_asistencia and labels_asistencia|length > 0 %}
+/* ---------------------- Gráfico Asistencia ---------------------- */
+{% if labels_asistencia %}
 new Chart(document.getElementById('asistenciaDiaChart'), {
     type: 'line',
     data: {
@@ -291,25 +316,32 @@ new Chart(document.getElementById('asistenciaDiaChart'), {
             }
         ]
     },
-    options: { responsive: true, maintainAspectRatio: false }
+    options: { 
+        responsive: true, 
+        maintainAspectRatio: false 
+    }
 });
 {% endif %}
 
-/* --- Pie capacitaciones --- */
-new Chart(document.getElementById('capacitacionesPie'), {
+/* ------------------ Gráfico Participación Capacitaciones ------------------ */
+{% if total_capacitaciones > 0 %}
+new Chart(document.getElementById('capacitacionesChart'), {
     type: 'pie',
     data: {
-        labels: ['Inscritas', 'Asistidas', 'Faltas'],
+        labels: ['Asistidas', 'Faltas'],
         datasets: [{
             data: [
-                {{ total_capacitaciones|default:"0" }},
-                {{ capacitaciones_asistidas|default:"0" }},
-                {{ faltas_capacitaciones|default:"0" }}
+                {{ capacitaciones_asistidas }},
+                {{ faltas_capacitaciones }}
             ],
-            backgroundColor: ['#4069F5', '#198754', '#dc3545']
+            backgroundColor: ['#198754', '#dc3545']
         }]
     },
-    options: { responsive: true, maintainAspectRatio: false }
+    options: {
+        responsive: true,
+        maintainAspectRatio: false
+    }
 });
+{% endif %}
 </script>
 {% endblock %}
